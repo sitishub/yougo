@@ -145,7 +145,8 @@
       timeoutFetch(YT, { credentials: 'include' }, 20000).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.text(); }),
       getFilter()
     ]).then(function (res) {
-      lastPage = build(res[0], res[1]);
+      var noFilter = false; try { noFilter = localStorage.getItem('yg_nofilter') === '1'; } catch (e) {}
+      lastPage = build(res[0], noFilter ? '' : res[1]); // yg_nofilter=1: plain YouTube, for troubleshooting
       show(lastPage);
     }).catch(function () {
       status('Nu găsesc internetul. Reîncerc în câteva secunde...');
@@ -153,16 +154,16 @@
     });
   }
 
-  // AV1 at 1440p60 stutters on these TVs: prefer VP9 (decoded in hardware). Applied once,
-  // so a codec the user picks later in the settings stays.
+  // VP9 and AV1 judder on these TVs (25/30 fps videos shown at 60 Hz); H.264 plays smoothly
+  // up to 1080p. Applied once, so a codec the user picks later in the settings stays.
   function tuneDefaults() {
     try {
-      if (localStorage.getItem('yg_tuned') === '1') return;
+      if (localStorage.getItem('yg_tuned') === '2') return;
       var c = {};
       try { c = JSON.parse(localStorage.getItem('ytaf-configuration') || '{}') || {}; } catch (e) { c = {}; }
-      c.preferredVideoCodec = 'vp9';
+      c.preferredVideoCodec = 'avc1';
       localStorage.setItem('ytaf-configuration', JSON.stringify(c));
-      localStorage.setItem('yg_tuned', '1');
+      localStorage.setItem('yg_tuned', '2');
     } catch (e) {}
   }
 
