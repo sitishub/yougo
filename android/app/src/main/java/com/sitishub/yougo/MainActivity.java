@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customCallback;
     private volatile boolean playing = false;
+    private volatile boolean resumed = false;
     private volatile String title = "YouGo";
     private String filterJs = "";
     private boolean docStartScript = false;
@@ -422,8 +423,13 @@ public class MainActivity extends Activity {
             if (t != null && !t.isEmpty()) title = t;
             ui.post(() -> {
                 try {
-                    if (isPlaying) PlaybackService.start(MainActivity.this, title, true);
-                    else PlaybackService.update(MainActivity.this, title, false);
+                    if (PlaybackService.running) {
+                        // already in foreground mode: only refresh the notification
+                        PlaybackService.update(MainActivity.this, title, isPlaying);
+                    } else if (isPlaying && resumed) {
+                        // start only while the app is on screen; Android forbids it from background
+                        PlaybackService.start(MainActivity.this, title, true);
+                    }
                 } catch (Throwable ignored) {}
             });
         }
@@ -459,6 +465,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
         // Deliberately NOT pausing the WebView so audio keeps playing in background
         try { CookieManager.getInstance().flush(); } catch (Throwable ignored) {}
     }
@@ -466,6 +473,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         try { if (web != null) web.onResume(); } catch (Throwable ignored) {}
     }
 

@@ -1,4 +1,5 @@
 plugins { id 'com.android.application' }
+layout.buildDirectory = file('E:/Unelte/builds/yougo-app')
 def ks = rootProject.file('../semnare/yougo-release.jks')
 android {
     namespace 'com.sitishub.yougo'
