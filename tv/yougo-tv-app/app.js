@@ -85,9 +85,27 @@
   } + ')();';
 
   // the filter needs <body>: run it as soon as the page structure exists
+  // our credits and links in the settings screens
+  var WHOP = 'https://whop.com/sitis/yougo-coffee/', GH = 'https://github.com/sitishub/yougo', SITE = 'https://sitis.ro/yougo';
+  function brand(js) {
+    js = js.replace(/madeByText:"([^"]*)"/g, function (m, t) {
+      return 'madeByText:"' + (/^Creat de/.test(t) ? 'Creat de Paul Gog și echipa SITIS cu ❤️' : 'Made by Paul Gog and the SITIS team with ❤️') + '"';
+    });
+    js = js.split('https://www.buymeacoffee.com/reisxd').join(WHOP);
+    js = js.replace(/GitHub Sponsors: https:\/\/github\.com\/sponsors\/reisxd/g, 'GitHub: ' + GH);
+    js = js.split('https://github.com/sponsors/reisxd').join(GH);
+    var a = js.indexOf('options:[{name:"GitHub",link:"https://github.com/reisxd/TizenTube"}');
+    var b = a < 0 ? -1 : js.indexOf('].map(', a);
+    if (a >= 0 && b > a) {
+      js = js.slice(0, a) + 'options:[{name:"GitHub",link:"' + GH + '"},{name:"Website SITIS",link:"' + SITE + '"},' +
+        '{name:"Buy Me A Coffee",link:"' + WHOP + '"}' + js.slice(b);
+    }
+    return js;
+  }
+
   function wrapFilter(js) {
     // show our name on screen (links to the original project stay as they are)
-    js = String(js).replace(/(^|[^\/])TizenTube(?!Cobalt)/g, '$1YouGo');
+    js = brand(String(js)).replace(/(^|[^\/])TizenTube(?!Cobalt)/g, '$1YouGo');
     return '(function(){function run(){try{(new Function(' + JSON.stringify(String(js)) + '))()}catch(e){console.error("YouGo filter",e)}}' +
       'if(document.body)run();else document.addEventListener("DOMContentLoaded",run);})();';
   }
