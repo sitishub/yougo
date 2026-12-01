@@ -100,14 +100,29 @@
       js = js.slice(0, a) + 'options:[{name:"GitHub",link:"' + GH + '"},{name:"Website SITIS",link:"' + SITE + '"},' +
         '{name:"Buy Me A Coffee",link:"' + WHOP + '"}' + js.slice(b);
     }
+    // 4K videos: H.264 stops at 1080p. Only 4K at 50/60 fps switches to VP9 (smooth on these TVs);
+    // 4K at 24/25/30 fps stays on H.264 1080p, which is the one that plays smoothly
+    js = js.replace(/var ([\w$]+)=([\w$]+)\("preferredVideoCodec"\);([\w$]+)\.streamingData/,
+      'var $1=$2("preferredVideoCodec");try{var yA=$3.streamingData.adaptiveFormats;if($1==="avc1"&&yA.some(function(f){return f.height>=2160&&f.fps>=50&&(f.mimeType||"").indexOf("vp9")>=0})){' +
+      // HDR 4K is heavier (~31 Mbps) and breaks up on these TVs: keep the SDR streams only
+      '$3.streamingData.adaptiveFormats=yA.filter(function(f){var m=f.mimeType||"",t=(f.colorInfo||{}).transferCharacteristics||"";' +
+      'return m.indexOf("audio/")===0||!(/2084|B67/.test(t)||/vp09\.02|av01\.\d\.\d+M\.10/.test(m))});' +
+      'window.__ygUHD=($3.videoDetails||{}).videoId||"";$1="vp9"}}catch(yE){}$3.streamingData');
     return js;
   }
+
+  // a moment after a 4K video starts in H.264, ask the player for 2160p (once per video,
+  // so a quality the viewer picks afterwards stays)
+  var UHD = 'var ygDone="";setInterval(function(){try{var p=document.querySelector(".html5-video-player");if(!p||!p.getVideoData)return;' +
+    'var v=p.getVideoData().video_id;if(!v||v===ygDone||v!==window.__ygUHD)return;' +
+    'var q=p.getAvailableQualityLevels?p.getAvailableQualityLevels():[];if(q.indexOf("hd2160")<0)return;' +
+    'ygDone=v;p.setPlaybackQualityRange("hd2160","hd2160")}catch(e){}},700);';
 
   function wrapFilter(js) {
     // show our name on screen (links to the original project stay as they are)
     js = brand(String(js)).replace(/(^|[^\/])TizenTube(?!Cobalt)/g, '$1YouGo');
     return '(function(){function run(){try{(new Function(' + JSON.stringify(String(js)) + '))()}catch(e){console.error("YouGo filter",e)}}' +
-      'if(document.body)run();else document.addEventListener("DOMContentLoaded",run);})();';
+      'if(document.body)run();else document.addEventListener("DOMContentLoaded",run);' + UHD + '})();';
   }
 
   function inline(js) { return '<script>' + String(js).replace(/<\/script/gi, '<\\/script') + '<\/script>'; }
