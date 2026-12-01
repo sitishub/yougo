@@ -1,0 +1,371 @@
+<Signature xmlns="http://www.w3.org/2000/09/xmldsig#" Id="AuthorSignature">
+<SignedInfo>
+<CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"></CanonicalizationMethod>
+<SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"></SignatureMethod>
+<Reference URI="config.xml">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>PyKPZUO/LhGX7GcuRbu/nPkhzA/KS8E1Z/w5bXBKsbGWDiEsc+UAI/lzphYsw4R1x9plEWnZ7aLQ
+GoZ83xzccA==</DigestValue>
+</Reference>
+<Reference URI="icon.png">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>426IPmNGp2XLBrYahdfRjuua58EQuf2jjUZvT7lfuKU/slgTl5nOsdj/lRTc7mCM4MuUvvYDLAS/
+iafgTCwu4g==</DigestValue>
+</Reference>
+<Reference URI="service-nextgen%2Fservice%2Fbabel.config.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>X1DInU/CgyiKakIMYRV/dgPFmSpMvjIlOCGoMe2bAEdDjYWjMaGUfnn53fC00Fom41yuLFMHmOg+
+f4HTHEmFdA==</DigestValue>
+</Reference>
+<Reference URI="service-nextgen%2Fservice%2Fdist%2Findex.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>tqd0h2/gQ3HDMZRaATpYRzDIKQi3SAzBYLBu+2ggOgfoBMUxJJQ+MSPCEyJgHs2OyJtJLiKY4IMs
+PPk/RHzUmA==</DigestValue>
+</Reference>
+<Reference URI="service-nextgen%2Fservice%2Findex.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>vg5LBWjhHCItA+tjskfusTR9Fr8WxVzbJA1Mf34IYlLwLCdJS9xAcuhCQOqj4CFWH9n/XXMGzHYW
+RBUogDXMOw==</DigestValue>
+</Reference>
+<Reference URI="service-nextgen%2Fservice%2Fpackage-lock.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>nE1ucx9db+ONm3PP82h6eT3AwF95V4Gxqtx3Dug/jP9l8z+Yzr3D/Hus5WsI3klIMx9JrFwrVKdt
+phzlKh4FXQ==</DigestValue>
+</Reference>
+<Reference URI="service-nextgen%2Fservice%2Fpackage.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>MDvMg6Kg72E++8jP4aNaGLsUu/sWfNciFqSsgnon6jDuNPMZeNaRGEPbPIwODOV1b4v7iH1+J2Co
+GXHEBN5ICw==</DigestValue>
+</Reference>
+<Reference URI="service-nextgen%2Fservice%2Futils%2Fconfiguration.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>MfShZnO9Ah9mYlr8lDrpv1yH4FDAWTPuLIaRb4bTPIPmShgG9J1i7zv2R7t6tgl+fl8f7wbq0iz+
+Cac3GaO6Fg==</DigestValue>
+</Reference>
+<Reference URI="service-nextgen%2Fservice%2Futils%2Fdebugger.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>2fpl1xE4nTtW7K1yITnWMS18scU8d7UJ+JAWDIPt1+O1dxVYI6jd7AbZhJkM9NvlJlcIWG2pSHPb
+SmIrfSvPbA==</DigestValue>
+</Reference>
+<Reference URI="service-nextgen%2Fservice%2Futils%2FmoduleLoader.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>WJm9M0gc3KBHSJcENsxJtNBir8/ljTR2yVKDt/HFp4d5NqhorQ0debdGBCFsjrbJ1emiTZ6P0X+y
+ZjX6Xr3Fkg==</DigestValue>
+</Reference>
+<Reference URI="service-nextgen%2Fservice%2Futils%2FserviceLauncher.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>zwFhuPJTm0pJHHFcrZWuOXB2epJhmKhNhFcxTTXKRCX/7oR31gxkcCUS7A8pWoz58+ijJjm4IEhB
+N84bGPX4Sw==</DigestValue>
+</Reference>
+<Reference URI="service-nextgen%2Fservice%2Futils%2FwsCommunication.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>c6+FGui9Ccvvq3RsCBcH06qCnJrk+3XDL08lt5hJ03JCm+La1eWN6/QW1btx9WYOFPFD6HWDsb+7
+AV6qqs+wdw==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2F.gitignore">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>tXmZv4u20hfyS8hbjlNbt1STU1YtmwbXPcT9QXZmdSIHujfryeXYDTp2V+2EXdTlPzSrejnHd6un
+wFn+DsgH6w==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fdist%2Fassets%2Findex-DnhpqWdK.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>Bv9KVIvef32KdaW02U7YV5EPk/dk/kAjg5EVcNj/DVrNkwXSN9yq512oKzCF9PAc8h4ApmOxuyGs
+pUdifhjOwQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fdist%2Fassets%2Findex-Xv8sadrY.css">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>Q3TsaYfwOy4x2xqndDXdshzSHvLR/aBwCBsmFt+LP283gg4L3nAI4wFO5BzOMcZ2Sy2fVuP2q1Mp
+olOmjmPInw==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fdist%2Fassets%2Findex-legacy-U-W4kaJS.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>iS/MHCVc9IgCKH4kLK0iy9HYg3ssbWZ8IYYX5hth6Ct74hQmB35TupxZfhLl8fERCYolJUegD326
+yZKActEpAw==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fdist%2Fassets%2Fpolyfills-legacy-B1mxRHP2.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>3gvhP0LyIgQn7tJnJ+xa5wjy9Vk6kly5TfRSoJPVcr8zLnMUO1EXFH9/ShJK/mI9eTrMBCgoI6NB
+Z3x9yPaF/w==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fdist%2Fassets%2Ftizenbrew-DnSbGwnN.svg">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>VKLHpLQTfNMae+B+INzMTaSTHms8/ObVCXpKDvasW/9Rqg0RJNvLxvj9sr5Vb8pwCRS9a5QBTPDe
+jPReIN/pcA==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fdist%2Findex.html">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>LisCCxLZGEeP3c0C6PlaBPaNU6MSOrn2OaX/Y7Zn46EH/T4op5qGxh95osZCFq9quvxZ03DL2FBl
+4QoI6wjMgw==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fflexbox-gap-polyfill.cjs">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>s9H0eRS0M2W/SDWoxqz6eD/3bshSe1nCkHzolsxP2lOrumv9K1yCcegiCQC/xMPUtL6SVv99k9rE
+Hie7k1wMxg==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Findex.html">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>7MNxHf5GzyjlfTmbpk+ywu+1gRqbpY8+06xyTw25h/2Zj47VC4uyChy+ZD+yzxaNO+DGNyFW2GLH
+3rII/CxYcw==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fpackage-lock.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>V8trfzZk758BgHXxQh5Zk9inc5Ke73lgW8samjcIIawRPSAUAURx6uj4ydhKV7WQavFRRzQ1s8Jj
+0OFY32eVCw==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fpackage.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>IMkacFrmaZmkzmXhVp1B+THSD9ul30LWomzRaMWJIWb/TjwLpiMLsWe61CyVaHSUgmcumWgjNc52
+JdWbfHN8OA==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fpostcss.config.cjs">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>meRvF5w58ld8Aq+UEITOykCJndgwvRFcuM1YE7EVdUwIb3ANhKK54KJayUTPMiBX/SRQq2fPjsWS
+B7EsDzyfQQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fapp.jsx">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>5iZuXdiG2pIc2UDh8Qc1cukgLT0KnMBnxpMgKyEw922QX51nePZIW/swIodqTeSQHLAekZfgEe8w
+I0uE40zjrg==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fassets%2Ftizenbrew.svg">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>VKLHpLQTfNMae+B+INzMTaSTHms8/ObVCXpKDvasW/9Rqg0RJNvLxvj9sr5Vb8pwCRS9a5QBTPDe
+jPReIN/pcA==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fcomponents%2FClientContext.jsx">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>uVeeOe+AqLvlWxVrk0QmKPUMxKv9EcHmBnU+60cYa9dZp5o0FCljkm2ik0PzwxwN93spmr1k/TcL
+oi5HWQYw6w==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fcomponents%2FHeader.jsx">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>p9SahgcjH9GJcIQkCmJjM9t8IOErE7gemj6ZTrZgqggwKLS++OxkZ/rKFlpkjALlFPV88N8A2rM2
+SaFIfZLdfA==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fcomponents%2FModules.jsx">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>G1XeGehaafKBH/R7ghBY7ntls35B9sicEtFbOKv9EE5pDoNkI1BK/uvFxhIjwOs/N5X+1GACPOYX
+0r3ZyNcMlg==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fcomponents%2FWebSocketClient.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>Fv9MkJfpEqGJYXv+oxwTaL9Y8wqAMGZjSBS5cFwzaojpTC1PpXh6uoiawDKJMBzmclkkF5rD2nK1
+u3fRvC2cGQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fcomponents%2Fi18n.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>P2X+evEuv5vbEI3ay1z+cPBykrzv9GUdz5nDvDpNYSqYoX7IdN3AwdqmLiB1BoSvdCHqLfutnDPT
+Wnnqz1xfqw==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fcomponents%2Fi18nResources.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>bAkS3HPOHH/Ayy6xMq6iZZ3eyZaOPQBWg1vgWjRHzZsNrCWKEMAdIh7PBadhk81NmfVfUpM3jPza
+2l2C9QBa+g==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Findex.css">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>IzxnOKIW/dPRzJcyTVvVIksPL/WIV+aGKh7TYN0zCKrWeAdUqNI50BdtdLBXk9kg5dGn2IW8Ti/6
+UC3RwffOUQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Far-sa.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>9E88gH0lA4/ejrKFE1d6ady9GxxXRrmsJHYRI3dh+exEMcSMqY3bgPljQwLNTPdngTZgF7Ots7Vm
+0waUAOKeuQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fcat.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>pvDkihObFOfyXnMk3xmL5dwI97+ofhcSJPHri9mDG1zG7lRziFNOTGBlm4vUUlRK17NYZPM2Migr
+Jupj4wC3DQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fda.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>YFCBZx7mliQAyGPHj7qmL/pB9KzKnYwBvUgy8HEGTNQ+na+Wd7dQXhIHVL73ErPiMmTjP8MTmmxH
+OyV/UfBj2Q==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fde.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>A5RcAXvCQcRIS1xDcyoZ8+PpSIGx8fo0+yB2xz+3J+FxgWbb5HAgbZ2FRwnBRD0TkCFoJsMB8/CX
+stM1EeAeGg==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fel.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>sZiddFh6dFsXVfQ49jZlvvpXqg1s+QHPGa0AKpTdo/aaUbWGLHTLEGaHmePnQr9FOkS8U3Ge+1Up
+glvB9Q6Lcg==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fen.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>vxuFMvO+9GahUk3kx1Id/EQkWkDnJuqSPBuALj25SfpUMJUL1In+/z5o3IvgdEmUq3PYRSxkfis6
+3r0jH4QTuA==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fes.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>vJ4O9dFol3qxbfJdScGxWg9hzEY19/831oc1cjOgKFzNc4nXlnl0i+YnD8pzs6VkQMmVrgNblCh9
+QGZJ0RPt1g==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Ffi.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>YiPm5z800zq9dei3bSaUz7WrdkQ9/McpcnxSJaOjjod7QkWa3lZgB0VNbYhTegT2c+UVqU3rjpNf
+2kaWoDpmaQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Ffr.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>lFVap+DqE9tBsqtQmzkQkpFaiSN5POPg328bXZGPcqCoTWC6uwLaJViQ2iUylYEk3dLPyHHWm2N7
+VS3jPY70uw==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fhu.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>ICdhF2WKfLt9/vXFKV7o+RwmhxAFVfrgxz8h2YqJk0x4XTumOJU5YCG6sdSPDJKJizaCxM2az2Lf
+Z2l1EF98aw==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fit.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>9npaustQGtmDIr8+E48LskUXlGiUtkd5zEwA3BVRq5MFr0tOrVAXwFPu+S9f/W1fxM1FusMFO+ss
+YG6w9+/+Hw==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Flt.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>4rZOuI2Mom2q2m76EQtzQmqXn/MZPbktJgA755oquNP7oCZBrxp73tJphqmQkD6laciO6JIYLIzd
+IW+OSDkSfQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fnl.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>3rpph98u/3SgVyhs6gqqGayVfoBVtZB63S62vU+M2es03UmQrIThNV4h78/hObpcYq48QQ1pVLkK
+Hklkx97KRQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fpl.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>iNlh8x0in8HVFrmotNnTSr7q0NjMNnV94zOTnc5N3hIK6C0gsSV//3Zwu6A/4BmwegXfrfF6iVuA
+I/BAnr2FnQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fpt-br.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>qACkBBOYkwAKMtn/r1AdEnu3Jd+W1ZDy1ba89zDbzmSJhQoUpaiHRcmP2KAZy6Pz6LNkKR36ti/W
+UrJNPpDR8Q==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fpt-pt.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>pFsu034juh0ylQNnq5bl+R3/20ggX3z5SR+SXUvjiM4H1gpwXkyiver2eQGREN4g6/x1WO7t80Ie
+RmA38l0LZA==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fru.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>kbq0FJPtXRJSgF7BSgwkIeb9zCyQKj0dTI//kXPkk0zRor1BECOj7sx2GPkBPam4QG+WDATYIKUg
+78wPObz7kg==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fsr.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>FRANhlO408G52KINnHyb1uMLdRP56uYcoWsXF/VWYOjyFhwE1U5MDPDX1dEahwB6vLMmY8YIQiuE
+rJLKnj7Mww==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fth.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>np6F7TALWKDajGEtoPw0aqOaUCSZzT1uuPAFtwLi5tdEfpCWswdAQpbMlic1mUmWQLDjG7LwWsJz
+dgpqJMESPA==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Ftr.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>iKxlAT2bn2wqmnF92KJ8SxD2F/x0U3z9/krLCWnbqQpXDGFUU+rLY3MJFohIqxiCbTT9ukt0kepB
+3AWH1WCb6w==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fvi.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>4hsNmQBckiYvwjnLfRXKG5xwGBh+tEA0h8lGqF4dv6QmC3FT8Qq/sVWCrwhd54dh9tRcRl3auxA0
+6/ZLcGSa1w==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Flang%2Fzh.json">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>9/SF6AD79U7W9XhbmKE4tthwKk77G16hQtns1MrHv5ZgPdKoummR2aP+D/7/5mj23OJ73+t4a4tS
+dXZYc8rZgg==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fmain.jsx">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>uAbmW2AX1PkjXQhitLNS/GKjWgPgCSLyKoG2U20NxlErLEDYyvPbiKAdmnSxvLqcxbvYZWBTyPZM
+YMxZ2VT8Rg==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fpages%2FAbout.jsx">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>ll0VTX688u3inwCvuapBWE3BcubEgtRm8oduOfewyKJ0TFZZ5JqJhJbno839JEgdtkMCKMlWTYMQ
+4Ozbv9sfIg==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fpages%2FHome.jsx">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>JICCegFHGEGtRkkqG+Mign2uQ+jln2tSaCI33ysSTzthxbj09es0yOEeH7YgmjT8H3NILMv+FjHn
+/ggWell9gQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fpages%2FModuleManager.jsx">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>B4gMLQ56zDzt25OHGWN7gc1zrUB3i6RoJoR9dBa6T8Q1Rql0GR05798LunGg1u4QiHiZzSm7rega
+W3Py5h4Z4Q==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fpages%2FSettings.jsx">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>1+H0bG9r9qhHv3ftMO2R52vDpjSmz+PIWZpE49doGfPnwJk/aSP8cCg3lbRyYpvLLe9GOYVV2Rzg
+C1XeCcHlMQ==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fsrc%2Fpages%2FUserAgentSettings.jsx">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>VQ5GajgfZfS1cJ2v/lmQD+UFz+eWguxFqvIvfUwxqnPpC9oS5+MLrAs7Wp/EWqMFBDdwFqKpYHDw
+n+ogiy72ZA==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Ftailwind.config.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>SgTtg1xC0N7gjYMMEfvdoV/O2UEyc/tuO8/FkONeFNgQlPlP6C1893ZufCjgf/VjVcdI0FRzCnG3
++0DAGdzmsA==</DigestValue>
+</Reference>
+<Reference URI="tizenbrew-ui%2Fvite.config.js">
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>8WzZ2bMpHtQoR64O0FvqJxs/eBKbER+Nx7swuQ6hadhQHx8ZmWoED5Okusl5kFIp08AqVISHLOhO
+keo+c9UMEw==</DigestValue>
+</Reference>
+<Reference URI="#prop">
+<Transforms>
+<Transform Algorithm="http://www.w3.org/2006/12/xml-c14n11"></Transform>
+</Transforms>
+<DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"></DigestMethod>
+<DigestValue>aXbSAVgmAz0GsBUeZ1UmNDRrxkWhDUVGb45dZcNRq429wX3X+x6kaXT3NdNDTSNVTU+ypkysPMGv
+QY10fG1EWQ==</DigestValue>
+</Reference>
+</SignedInfo>
+<SignatureValue>
+diUNXWGTQjKxCaccOl1rRyupwefCfphKRQovi2brfqW6uWBniFDk1RL4gK1O0j6i7wien4oqVFgm
+oo14UhiQ3r402Zq6sOXO10QOTw8kc3aNaYVIlNy1rf6C5qunbvIeve1Ymw9V/N6vKL87ZEFpsXCw
+j8fj6o4ru8o4nVaFYk0=
+</SignatureValue>
+<KeyInfo>
+<X509Data>
+<X509Certificate>
+MIICsTCCAZmgAwIBAgIGAaIvC5jwMA0GCSqGSIb3DQEBDQUAMFYxGjAYBgNVBAoMEVRpemVuIEFz
+c29jaWF0aW9uMRowGAYDVQQLDBFUaXplbiBBc3NvY2lhdGlvbjEcMBoGA1UEAwwTVGl6ZW4gRGV2
+ZWxvcGVycyBDQTAeFw0yNjEyMDEwMDQwMThaFw0yNzAxMDEwMDAwMDBaMC0xCzAJBgNVBAYTAlJP
+MQ4wDAYDVQQKDAVTSVRJUzEOMAwGA1UEAwwFQnJhd2UwgZ8wDQYJKoZIhvcNAQEBBQADgY0AMIGJ
+AoGBALIUXkGaFn4qun5Ubp1Wo7hU4ZYY9V/y73cclWn1VG3Oj7tl6coPFOqgXD756K304Md8ILJC
+cWeaW+kGtebUeRWiW0YlbFBeE+k24C/fiboW0t5wYW/OKwHiO8UnnC7LF04tFjS+ejQ4z4tqE3Iu
+JLCBkxV4e4jbqj5oKWd+e6bZAgMBAAGjMjAwMAwGA1UdEwEB/wQCMAAwCwYDVR0PBAQDAgeAMBMG
+A1UdJQQMMAoGCCsGAQUFBwMDMA0GCSqGSIb3DQEBDQUAA4IBAQDU0Sa4x3OSHkm1iJIb8oT5Dfux
+u69FSSctqClYpsn7bcRcuzAhaxlEWehCpq/urCVmg3Veta/5LB7RqqBxqBCGLCK7NpwWJiMHoK2J
+UY+o46EQDKa6UKxBulBUE9LsEztqXPkI/3UNq3sXgDhFw4RxhmUucPGhMd8GnFLh6U8odoyFJ4Qm
+snvle+6Uy0P9hRqrrJOBM6B78KGKn/HUP16qr9//IKbspADZLqlLqNUBG6p0gIO0dFtOyjMK12kJ
+8b61NNqB6mJwUUlwK0No+NGBeXefzztmmqXWl/cfeH/QZiokLqF9Lxx3JOdBuISejmM0TfcfkkaN
+8/LFLQSXfSXa
+</X509Certificate>
+<X509Certificate>
+MIIDOTCCAiGgAwIBAgIBATANBgkqhkiG9w0BAQUFADBYMRowGAYDVQQKDBFUaXplbiBBc3NvY2lh
+dGlvbjEaMBgGA1UECwwRVGl6ZW4gQXNzb2NpYXRpb24xHjAcBgNVBAMMFVRpemVuIERldmVsb3Bl
+cnMgUm9vdDAeFw0xMjAxMDEwMDAwMDBaFw0yNzAxMDEwMDAwMDBaMFYxGjAYBgNVBAoMEVRpemVu
+IEFzc29jaWF0aW9uMRowGAYDVQQLDBFUaXplbiBBc3NvY2lhdGlvbjEcMBoGA1UEAwwTVGl6ZW4g
+RGV2ZWxvcGVycyBDQTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBANVGhRGmMIUyBA7o
+PCz8Sxut6z6HNkF4oDIuzuKaMzRYPeWodwe9O0gmqAkToQHfwg2giRhE5GoPld0fq+OYMMwSasCu
+g8dwODx1eDeSYVuOLWRxpAmbTXOsSFi6VoWeyaPEm18JBHvZBsU5YQtgZ6Kp7MqzvQg3pXOxtajj
+vyHxiatJl+xXrHgcXC1wgyG3buty7u/Fi2mvKXJ0PRJcCjjK81dqe/Vr20sRUCrbk02zbm5ggFt/
+jIEhV8wbFRQpliobc7J4dSTKhFfrqGM8rdd54LYhD7gSI1CFSe16pUXfcVR7FhJztRaiGLnCrwBE
+dyTZ248+D4L/qR/D0axb3jcCAwEAAaMQMA4wDAYDVR0TBAUwAwEB/zANBgkqhkiG9w0BAQUFAAOC
+AQEAnOXXQ/1O/QTDHyrmQDtFziqPY3xWlJBqJtEqXiT7Y+Ljpe66e+Ee/OjQMlZe8gu21/8cKklH
+95RxjopMWCVedXDUbWdvS2+CdyvVW/quT2E0tjqIzXDekUTYwwhlPWlGxvfj3VsxqSFq3p8Brl04
+1Gx5RKAGyKVsMfTLhbbwSWwApuBUxYfcNpKwLWGPXkysu+HctY03OKv4/xKBnVWiN8ex/Sgesi0M
++OBAOMdZMPK32uJBTeKFx1xZgTLIhk45V0hPOomPjZloiv0LSS11eyd451ufjW0iHRE7WlpR6EvI
+W6TFyZgMpQq+kg4hWl2SBTf3s2VI8Ygz7gj8TMlClg==
+</X509Certificate>
+</X509Data>
+</KeyInfo>
+<Object Id="prop"><SignatureProperties xmlns:dsp="http://www.w3.org/2009/xmldsig-properties"><SignatureProperty Id="profile" Target="#AuthorSignature"><dsp:Profile URI="http://www.w3.org/ns/widgets-digsig#profile"></dsp:Profile></SignatureProperty><SignatureProperty Id="role" Target="#AuthorSignature"><dsp:Role URI="http://www.w3.org/ns/widgets-digsig#role-author"></dsp:Role></SignatureProperty><SignatureProperty Id="identifier" Target="#AuthorSignature"><dsp:Identifier></dsp:Identifier></SignatureProperty></SignatureProperties></Object>
+</Signature>

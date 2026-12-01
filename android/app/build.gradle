@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+def ks = rootProject.file('../semnare/yougo-release.jks')
+android {
+    namespace 'com.sitishub.yougo'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.sitishub.yougo'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+    signingConfigs {
+        release {
+            storeFile ks
+            storePassword System.getenv('YOUGO_KS_PASS') ?: ''
+            keyAlias 'yougo'
+            keyPassword System.getenv('YOUGO_KS_PASS') ?: ''
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

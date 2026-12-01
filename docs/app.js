@@ -1,0 +1,445 @@
+/* YouGo web app (iPhone / any browser). Ad-free YouTube via public Invidious servers. */
+(function () {
+  'use strict';
+
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var view = $('#view');
+  var LS = window.localStorage;
+
+  /* ---------------- storage helpers ---------------- */
+  function get(k, d) { try { var v = LS.getItem('yg_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function set(k, v) { try { LS.setItem('yg_' + k, JSON.stringify(v)); } catch (e) {} }
+
+  var settings = Object.assign({ quality: 720, sponsorblock: true, region: 'RO', server: 'auto' }, get('settings', {}));
+  function saveSettings() { set('settings', settings); }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function toast(m) {
+    var t = $('#toast'); t.textContent = m; t.hidden = false;
+    clearTimeout(t._h); t._h = setTimeout(function () { t.hidden = true; }, 2600);
+  }
+  function fmtDur(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0');
+  }
+  function fmtViews(n) {
+    n = Number(n) || 0;
+    if (n >= 1e9) return (n / 1e9).toFixed(1).replace('.0', '') + ' mld. vizionări';
+    if (n >= 1e6) return (n / 1e6).toFixed(1).replace('.0', '') + ' mil. vizionări';
+    if (n >= 1e3) return Math.round(n / 1e3) + ' K vizionări';
+    return n + ' vizionări';
+  }
+  function thumb(id) { return 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/mqdefault.jpg'; }
+
+  /* ---------------- servers (Invidious) ---------------- */
+  var FALLBACK = ['https://yt.chocolatemoo53.com'];
+  var serverList = get('servers', null);
+
+  function refreshServers() {
+    var last = get('servers_t', 0);
+    if (serverList && Date.now() - last < 6 * 3600e3) return Promise.resolve(serverList);
+    return timeoutFetch('https://api.invidious.io/instances.json?sort_by=health', 10000)
+      .then(function (r) { return r.json(); })
+      .then(function (list) {
+        var found = list.filter(function (x) {
+          var i = x[1] || {};
+          return i.api === true && i.cors === true && i.type === 'https' && i.uri;
+        }).map(function (x) { return x[1].uri.replace(/\/$/, ''); });
+        var merged = [];
+        (serverList || []).concat(found, FALLBACK).forEach(function (u) { if (merged.indexOf(u) < 0) merged.push(u); });
+        serverList = merged; set('servers', merged); set('servers_t', Date.now());
+        return merged;
+      })
+      .catch(function () { serverList = serverList || FALLBACK.slice(); return serverList; });
+  }
+
+  function timeoutFetch(url, ms) {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var h = setTimeout(function () { if (ctl) ctl.abort(); }, ms);
+    return fetch(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+      clearTimeout(h);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r;
+    }, function (e) { clearTimeout(h); throw e; });
+  }
+
+  // Calls the API, moving to the next server automatically when one fails.
+  function api(path) {
+    return refreshServers().then(function (list) {
+      var order = list.slice();
+      if (settings.server !== 'auto') order = [settings.server].concat(order.filter(function (u) { return u !== settings.server; }));
+      var i = 0;
+      function next() {
+        if (i >= order.length) return Promise.reject(new Error('Niciun server nu răspunde acum. Încearcă peste câteva minute.'));
+        var base = order[i++];
+        return timeoutFetch(base + '/api/v1/' + path, 15000)
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d && d.error) throw new Error(d.error);
+            if (settings.server === 'auto' && order[0] !== base) {
+              serverList = [base].concat(serverList.filter(function (u) { return u !== base; }));
+              set('servers', serverList);
+            }
+            return { data: d, base: base };
+          })
+          .catch(function () { return next(); });
+      }
+      return next();
+    });
+  }
+
+  /* ---------------- rendering helpers ---------------- */
+  function loading() { view.innerHTML = '<div class="spin"></div>'; }
+  function errorBox(e, retry) {
+    view.innerHTML = '<div class="empty">' + esc(e && e.message || 'A apărut o problemă.') +
+      '<br><br><button class="btn red" id="retry">Încearcă din nou</button></div>';
+    $('#retry').onclick = retry;
+  }
+  function card(v) {
+    if (!v || !v.videoId) return '';
+    var len = v.lengthSeconds ? '<span class="dur">' + fmtDur(v.lengthSeconds) + '</span>' : '';
+    var sub = [v.author, v.viewCount != null ? fmtViews(v.viewCount) : '', v.publishedText || ''].filter(Boolean).map(esc).join(' • ');
+    return '<a class="vid" href="#/watch?v=' + encodeURIComponent(v.videoId) + '">' +
+      '<div class="thumb"><img loading="lazy" src="' + thumb(v.videoId) + '" alt="">' + len + '</div>' +
+      '<div class="meta"><div><div class="t">' + esc(v.title) + '</div><div class="s">' + sub + '</div></div></div></a>';
+  }
+  function list(videos) {
+    var html = (videos || []).filter(function (v) { return v && (v.type === 'video' || !v.type) && v.videoId; }).map(card).join('');
+    return html ? '<div class="grid">' + html + '</div>' : '<div class="empty">Nu am găsit nimic.</div>';
+  }
+  function setTab(name) {
+    document.querySelectorAll('.tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.tab === name); });
+  }
+
+  /* ---------------- pages ---------------- */
+  function pageHome() {
+    setTab('home'); loading();
+    var install = isIOS() && !isStandalone() && !get('hide_install', false)
+      ? '<div class="install"><b>Pune YouGo pe ecranul telefonului:</b><br>apasă butonul <b>Partajare</b> (pătratul cu săgeată în sus) din Safari, apoi <b>Adaugă pe ecranul principal</b>. <button class="btn" id="hideInst" style="margin-top:8px">Am înțeles</button></div>' : '';
+    api('trending?region=' + encodeURIComponent(settings.region)).then(function (r) {
+      view.innerHTML = install + '<h2>În tendințe</h2>' + list(r.data);
+      var h = $('#hideInst'); if (h) h.onclick = function () { set('hide_install', true); h.parentNode.remove(); };
+    }).catch(function () {
+      return api('popular').then(function (r) { view.innerHTML = install + '<h2>Populare</h2>' + list(r.data); });
+    }).catch(function (e) { errorBox(e, pageHome); });
+  }
+
+  function pageSearch(q) {
+    setTab(''); $('#q').value = q; loading();
+    api('search?type=video&q=' + encodeURIComponent(q)).then(function (r) {
+      view.innerHTML = '<h2>Rezultate pentru „' + esc(q) + '”</h2>' + list(r.data);
+    }).catch(function (e) { errorBox(e, function () { pageSearch(q); }); });
+  }
+
+  function subs() { return get('subs', []); }
+  function isSub(id) { return subs().some(function (s) { return s.id === id; }); }
+  function toggleSub(id, name) {
+    var s = subs();
+    if (isSub(id)) { s = s.filter(function (x) { return x.id !== id; }); toast('Abonament anulat'); }
+    else { s.push({ id: id, name: name }); toast('Te-ai abonat la ' + name); }
+    set('subs', s); set('feed_t', 0);
+  }
+
+  function pageSubs() {
+    setTab('subs');
+    var s = subs();
+    if (!s.length) {
+      view.innerHTML = '<div class="empty">Nu ai încă abonamente.<br>Apasă „Abonează-te” la un clip sau importă-le din contul tău YouTube, din <a href="#/settings" style="color:var(--red)">Setări</a>.</div>';
+      return;
+    }
+    var cached = get('feed', null);
+    if (cached && Date.now() - get('feed_t', 0) < 20 * 60e3) { view.innerHTML = '<h2>Abonamente</h2>' + list(cached); return; }
+    loading();
+    var all = [], done = 0, chans = s.slice(0, 60);
+    var queue = chans.slice();
+    function worker() {
+      var c = queue.shift(); if (!c) return Promise.resolve();
+      return api('channels/' + encodeURIComponent(c.id) + '/videos').then(function (r) {
+        var vids = (r.data && r.data.videos) || r.data || [];
+        all = all.concat(vids.slice(0, 8));
+      }).catch(function () {}).then(function () { done++; return worker(); });
+    }
+    Promise.all([worker(), worker(), worker(), worker()]).then(function () {
+      all.sort(function (a, b) { return (b.published || 0) - (a.published || 0); });
+      all = all.slice(0, 120);
+      set('feed', all); set('feed_t', Date.now());
+      view.innerHTML = '<h2>Abonamente</h2>' + list(all);
+    });
+  }
+
+  function pageHistory() {
+    setTab('history');
+    var h = get('history', []);
+    view.innerHTML = h.length
+      ? '<h2>Istoric <button class="btn" id="clearH" style="float:right;font-size:13px;padding:6px 12px">Șterge</button></h2>' + list(h)
+      : '<div class="empty">Istoricul e gol.</div>';
+    var b = $('#clearH'); if (b) b.onclick = function () { set('history', []); pageHistory(); };
+  }
+
+  function pageChannel(id) {
+    setTab(''); loading();
+    api('channels/' + encodeURIComponent(id)).then(function (r) {
+      var c = r.data;
+      var av = (c.authorThumbnails || []).slice(-1)[0];
+      view.innerHTML = '<div class="chanhead">' + (av ? '<img src="' + esc(av.url.indexOf('//') === 0 ? 'https:' + av.url : av.url) + '" alt="">' : '') +
+        '<div style="flex:1"><div class="n">' + esc(c.author) + '</div><div class="s" style="color:var(--mut);font-size:13px">' + (c.subCount ? esc(fmtViews(c.subCount).replace('vizionări', 'abonați')) : '') + '</div></div>' +
+        '<button class="btn ' + (isSub(id) ? '' : 'white') + '" id="subBtn">' + (isSub(id) ? 'Abonat' : 'Abonează-te') + '</button></div>' +
+        '<div id="cv"><div class="spin"></div></div>';
+      $('#subBtn').onclick = function () { toggleSub(id, c.author); pageChannel(id); };
+      return api('channels/' + encodeURIComponent(id) + '/videos').then(function (r2) {
+        $('#cv').innerHTML = list((r2.data && r2.data.videos) || r2.data);
+      });
+    }).catch(function (e) { errorBox(e, function () { pageChannel(id); }); });
+  }
+
+  /* ---------------- settings ---------------- */
+  function pageSettings() {
+    setTab('settings');
+    var servers = (serverList || FALLBACK);
+    view.innerHTML = '<div class="set"><h2 style="margin-left:0">Setări</h2>' +
+      '<div class="row"><div class="l">Calitate video<small>Mai mică = merge mai bine pe date mobile</small></div><select id="sq">' +
+      [360, 480, 720, 1080].map(function (q) { return '<option value="' + q + '"' + (settings.quality == q ? ' selected' : '') + '>' + q + 'p</option>'; }).join('') + '</select></div>' +
+      '<div class="row"><div class="l">Sari peste reclamele din clip<small>Porțiunile în care youtuberul face reclamă</small></div><label class="sw"><input type="checkbox" id="ssb"' + (settings.sponsorblock ? ' checked' : '') + '><span></span></label></div>' +
+      '<div class="row"><div class="l">Țara pentru „În tendințe”</div><select id="sr">' +
+      ['RO', 'MD', 'US', 'GB', 'DE', 'IT', 'ES', 'FR'].map(function (c) { return '<option' + (settings.region === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></div>' +
+      '<div class="row"><div class="l">Server<small>„Automat” trece singur pe altul dacă unul cade</small></div><select id="ss"><option value="auto">Automat</option>' +
+      servers.map(function (u) { return '<option value="' + esc(u) + '"' + (settings.server === u ? ' selected' : '') + '>' + esc(u.replace('https://', '')) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="row"><div class="l">Importă abonamentele din YouTube<small>Fișierul „subscriptions.csv” din Google Takeout</small></div><label class="btn">Alege<input type="file" id="imp" accept=".csv,.json,text/csv" hidden></label></div>' +
+      '<div class="row"><div class="l">Salvează abonamentele<small>Ca să le muți pe alt telefon</small></div><button class="btn" id="exp">Salvează</button></div>' +
+      '<div class="row"><div class="l">Abonamente<small>' + subs().length + ' canale</small></div></div>' +
+      '<p class="empty" style="padding:20px 0">YouGo 1.0 • fără reclame</p></div>';
+    $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
+    $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
+    $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
+    $('#ss').onchange = function () { settings.server = this.value; saveSettings(); };
+    $('#imp').onchange = function () { importSubs(this.files[0]); };
+    $('#exp').onclick = exportSubs;
+  }
+
+  function importSubs(file) {
+    if (!file) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      var txt = String(rd.result || ''), found = [];
+      try {
+        if (/^\s*[\[{]/.test(txt)) {
+          var j = JSON.parse(txt);
+          (Array.isArray(j) ? j : (j.subscriptions || [])).forEach(function (x) {
+            var id = x.id || x.channelId || (x.snippet && x.snippet.resourceId && x.snippet.resourceId.channelId);
+            var nm = x.name || x.author || (x.snippet && x.snippet.title) || id;
+            if (id) found.push({ id: id, name: nm });
+          });
+        } else {
+          txt.split(/\r?\n/).forEach(function (line) {
+            var m = line.match(/(UC[\w-]{22})\s*,\s*[^,]*,\s*(.+)$/) || line.match(/(UC[\w-]{22})/);
+            if (m) found.push({ id: m[1], name: (m[2] || m[1]).replace(/^"|"$/g, '').trim() });
+          });
+        }
+      } catch (e) {}
+      if (!found.length) { toast('Nu am găsit canale în fișier'); return; }
+      var s = subs(), n = 0;
+      found.forEach(function (f) { if (!s.some(function (x) { return x.id === f.id; })) { s.push(f); n++; } });
+      set('subs', s); set('feed_t', 0);
+      toast('Am adăugat ' + n + ' canale'); pageSettings();
+    };
+    rd.readAsText(file);
+  }
+  function exportSubs() {
+    var blob = new Blob([JSON.stringify(subs(), null, 1)], { type: 'application/json' });
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'yougo-abonamente.json';
+    document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  /* ---------------- player ---------------- */
+  var P = null; // current player state
+
+  function destroyPlayer() {
+    if (!P) return;
+    try { clearInterval(P.sync); } catch (e) {}
+    try { P.v.pause(); P.v.removeAttribute('src'); P.v.load(); } catch (e) {}
+    try { if (P.a) { P.a.pause(); P.a.removeAttribute('src'); P.a.load(); } } catch (e) {}
+    P = null;
+  }
+
+  function pickFormats(d) {
+    var q = settings.quality || 720;
+    var muxed = (d.formatStreams || []).filter(function (f) { return /mp4/.test(f.type || ''); })
+      .sort(function (a, b) { return parseInt(b.qualityLabel || b.resolution || 0) - parseInt(a.qualityLabel || a.resolution || 0); });
+    var vids = (d.adaptiveFormats || []).filter(function (f) { return /^video\/mp4/.test(f.type || '') && /avc1/.test(f.type || ''); })
+      .map(function (f) { f._h = parseInt(f.qualityLabel || f.resolution || '0'); return f; })
+      .sort(function (a, b) { return b._h - a._h; });
+    var auds = (d.adaptiveFormats || []).filter(function (f) { return /^audio\/mp4/.test(f.type || ''); })
+      .sort(function (a, b) { return (parseInt(b.bitrate) || 0) - (parseInt(a.bitrate) || 0); });
+    var v = vids.filter(function (f) { return f._h <= q; })[0] || vids[vids.length - 1];
+    var a = auds.filter(function (f) { return String(f.itag) === '140'; })[0] || auds[0];
+    if (v && a) return { video: v.url, audio: a.url, label: v.qualityLabel };
+    if (muxed.length) return { video: muxed[0].url, audio: null, label: muxed[0].qualityLabel };
+    return null;
+  }
+
+  function absolutize(u, base) {
+    if (!u) return u;
+    if (u.indexOf('//') === 0) return 'https:' + u;
+    if (u.charAt(0) === '/') return base + u;
+    return u;
+  }
+
+  function pageWatch(id) {
+    setTab(''); destroyPlayer(); loading();
+    api('videos/' + encodeURIComponent(id) + '?local=true').then(function (r) {
+      var d = r.data, base = r.base;
+      var f = pickFormats(d);
+      addHistory(d);
+      view.innerHTML = '<div class="player"><video id="pv" playsinline webkit-playsinline controls preload="auto" poster="https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg"></video>' +
+        (f ? '' : '<div class="msg">Clipul nu poate fi redat acum (poate fi cu restricție de vârstă sau live).</div>') + '</div>' +
+        '<div class="info"><h1>' + esc(d.title) + '</h1><div class="s">' + esc(fmtViews(d.viewCount)) + ' • ' + esc(d.publishedText || '') + '</div>' +
+        '<div class="chan"><a class="n" href="#/channel?id=' + encodeURIComponent(d.authorId) + '">' + esc(d.author) + '</a>' +
+        '<button class="btn ' + (isSub(d.authorId) ? '' : 'white') + '" id="subBtn">' + (isSub(d.authorId) ? 'Abonat' : 'Abonează-te') + '</button></div>' +
+        '<div class="opts"><button class="btn" id="shareBtn">Distribuie</button><span class="btn" style="cursor:default">' + esc(f && f.label || '') + '</span></div>' +
+        (d.description ? '<div class="desc" id="desc">' + esc(d.description) + '</div>' : '') + '</div>' +
+        '<h2>Următoarele</h2><div class="rel">' + (d.recommendedVideos || []).map(card).join('') + '</div>';
+      $('#subBtn').onclick = function () {
+        toggleSub(d.authorId, d.author);
+        var on = isSub(d.authorId); this.textContent = on ? 'Abonat' : 'Abonează-te'; this.className = 'btn ' + (on ? '' : 'white');
+      };
+      $('#shareBtn').onclick = function () {
+        var u = 'https://youtu.be/' + id;
+        if (navigator.share) navigator.share({ title: d.title, url: u }).catch(function () {});
+        else if (navigator.clipboard) navigator.clipboard.writeText(u).then(function () { toast('Link copiat'); });
+      };
+      var de = $('#desc'); if (de) de.onclick = function () { de.classList.toggle('open'); };
+      if (f) startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base));
+      window.scrollTo(0, 0);
+    }).catch(function (e) { errorBox(e, function () { pageWatch(id); }); });
+  }
+
+  function startPlayer(id, d, vUrl, aUrl) {
+    var v = $('#pv');
+    var a = aUrl ? new Audio() : null;
+    P = { id: id, v: v, a: a, segs: [], done: {}, hidden: false };
+    v.src = vUrl;
+    if (a) {
+      v.muted = true;
+      a.src = aUrl; a.preload = 'auto';
+      // keep the sound locked to the picture
+      v.addEventListener('play', function () { if (P && P.a === a) { a.currentTime = v.currentTime; a.play().catch(function () {}); } });
+      v.addEventListener('pause', function () { if (P && P.a === a && !document.hidden) a.pause(); });
+      v.addEventListener('seeking', function () { if (P && P.a === a) a.currentTime = v.currentTime; });
+      v.addEventListener('waiting', function () { if (P && P.a === a && !document.hidden) a.pause(); });
+      v.addEventListener('playing', function () { if (P && P.a === a) { a.currentTime = v.currentTime; a.play().catch(function () {}); } });
+      v.addEventListener('ratechange', function () { a.playbackRate = v.playbackRate; });
+      v.addEventListener('volumechange', function () { if (!v.muted) { a.volume = v.volume; v.muted = true; } });
+      v.addEventListener('ended', function () { a.pause(); });
+      P.sync = setInterval(function () {
+        if (!P || P.a !== a) return;
+        if (document.hidden) return; // in background only the sound keeps going
+        if (!v.paused && Math.abs(a.currentTime - v.currentTime) > 0.35) a.currentTime = v.currentTime;
+        sbTick(v);
+      }, 500);
+    } else {
+      P.sync = setInterval(function () { sbTick(v); }, 500);
+    }
+    v.addEventListener('timeupdate', function () { sbTick(v); });
+    v.addEventListener('error', function () {
+      if (!P || P.v !== v) return;
+      var box = document.createElement('div'); box.className = 'msg';
+      box.innerHTML = 'Clipul nu s-a putut încărca de pe acest server.<br><br><button class="btn red">Încearcă alt server</button>';
+      box.querySelector('button').onclick = function () {
+        if (serverList && serverList.length > 1) { serverList.push(serverList.shift()); set('servers', serverList); }
+        pageWatch(id);
+      };
+      v.parentNode.appendChild(box);
+    });
+    // lock screen / control center
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: d.title, artist: d.author,
+          artwork: [{ src: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
+        });
+        var media = a || v;
+        navigator.mediaSession.setActionHandler('play', function () { if (document.hidden && a) a.play(); else v.play(); });
+        navigator.mediaSession.setActionHandler('pause', function () { v.pause(); if (a) a.pause(); });
+        navigator.mediaSession.setActionHandler('seekbackward', function () { v.currentTime = Math.max(0, v.currentTime - 10); if (a) a.currentTime = media.currentTime - 10; });
+        navigator.mediaSession.setActionHandler('seekforward', function () { v.currentTime += 10; if (a) a.currentTime = v.currentTime; });
+      } catch (e) {}
+    }
+    loadSegments(id);
+    v.play().catch(function () {}); // may need a tap on iPhone
+  }
+
+  // When the app goes to background the picture stops but the sound keeps playing;
+  // when it comes back the picture jumps to where the sound is.
+  document.addEventListener('visibilitychange', function () {
+    if (!P || !P.a) return;
+    if (!document.hidden) {
+      try { P.v.currentTime = P.a.currentTime; if (!P.a.paused) P.v.play().catch(function () {}); } catch (e) {}
+    }
+  });
+
+  /* ---------------- SponsorBlock ---------------- */
+  function loadSegments(id) {
+    if (!settings.sponsorblock) return;
+    var cats = encodeURIComponent('["sponsor","selfpromo","interaction"]');
+    timeoutFetch('https://sponsor.ajay.app/api/skipSegments?videoID=' + id + '&categories=' + cats, 8000)
+      .then(function (r) { return r.json(); })
+      .then(function (s) {
+        if (P && P.id === id && Array.isArray(s)) P.segs = s.filter(function (x) { return x.actionType !== 'full'; }).map(function (x) { return [x.segment[0], x.segment[1], x.UUID]; });
+      }).catch(function () {});
+  }
+  function sbTick(v) {
+    if (!P || !P.segs.length) return;
+    var t = P.a && document.hidden ? P.a.currentTime : v.currentTime;
+    P.segs.forEach(function (s) {
+      if (t >= s[0] && t < s[1] - 0.3 && !P.done[s[2]]) {
+        P.done[s[2]] = 1; v.currentTime = s[1]; if (P.a) P.a.currentTime = s[1];
+        toast('Am sărit peste reclama din clip');
+      }
+    });
+  }
+
+  function addHistory(d) {
+    var h = get('history', []).filter(function (x) { return x.videoId !== d.videoId; });
+    h.unshift({ videoId: d.videoId, title: d.title, author: d.author, authorId: d.authorId, lengthSeconds: d.lengthSeconds, viewCount: d.viewCount });
+    set('history', h.slice(0, 200));
+  }
+
+  /* ---------------- router ---------------- */
+  function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function isStandalone() { return window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches; }
+
+  function route() {
+    var h = location.hash.replace(/^#/, '') || '/';
+    var path = h.split('?')[0], qs = new URLSearchParams(h.split('?')[1] || '');
+    if (path !== '/watch') destroyPlayer();
+    try {
+      if (path === '/watch' && qs.get('v')) pageWatch(qs.get('v'));
+      else if (path === '/search' && qs.get('q')) pageSearch(qs.get('q'));
+      else if (path === '/channel' && qs.get('id')) pageChannel(qs.get('id'));
+      else if (path === '/subs') pageSubs();
+      else if (path === '/history') pageHistory();
+      else if (path === '/settings') pageSettings();
+      else pageHome();
+    } catch (e) { errorBox(e, route); }
+  }
+
+  $('#searchForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var q = $('#q').value.trim(); if (!q) return;
+    $('#q').blur();
+    var m = q.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/);
+    location.hash = m ? '#/watch?v=' + m[1] : '#/search?q=' + encodeURIComponent(q);
+  });
+  window.addEventListener('hashchange', route);
+  window.addEventListener('unhandledrejection', function (e) { try { e.preventDefault(); } catch (x) {} });
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+  route();
+})();

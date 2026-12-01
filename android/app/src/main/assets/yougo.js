@@ -1,0 +1,259 @@
+/* YouGo ad filter for m.youtube.com (Android WebView).
+ * Loaded at document start. Updated automatically from GitHub on app launch.
+ * Marker used by the app to validate downloads: __YOUGO_FILTER__
+ */
+(function () {
+  'use strict';
+  if (window.__YOUGO_FILTER__) return;
+  window.__YOUGO_FILTER__ = { version: '1.0.0' };
+
+  var native = window.YouGoNative || null;
+  function log(m) { try { console.log('[YouGo] ' + m); } catch (e) {} }
+
+  /* ---------- 1. Strip ads from YouTube data before the page sees it ---------- */
+  var AD_KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams',
+    'adBreakParams', 'adParams', 'adInferredBlockingStatus'];
+  var AD_ITEMS = ['adSlotRenderer', 'promotedSparklesWebRenderer', 'promotedSparklesTextSearchRenderer',
+    'promotedVideoRenderer', 'compactPromotedVideoRenderer', 'statementBannerRenderer',
+    'brandVideoSingletonRenderer', 'brandVideoShelfRenderer', 'mealbarPromoRenderer',
+    'displayAdRenderer', 'searchPyvRenderer', 'inFeedAdLayoutRenderer', 'bannerPromoRenderer',
+    'actionCompanionAdRenderer', 'companionAdRenderer', 'merchandiseShelfRenderer',
+    'adBreakServiceRenderer', 'primetimePromoRenderer', 'movieOfferModuleRenderer'];
+  var AD_RE = /"(adPlacements|playerAds|adSlots|adSlotRenderer|promotedSparklesWebRenderer|promotedVideoRenderer|compactPromotedVideoRenderer|statementBannerRenderer|mealbarPromoRenderer|displayAdRenderer|searchPyvRenderer|inFeedAdLayoutRenderer|bannerPromoRenderer|adBreakHeartbeatParams|brandVideoSingletonRenderer|merchandiseShelfRenderer)"/;
+
+  function isAdItem(it) {
+    if (!it || typeof it !== 'object') return false;
+    for (var i = 0; i < AD_ITEMS.length; i++) {
+      if (Object.prototype.hasOwnProperty.call(it, AD_ITEMS[i])) return true;
+    }
+    var c = (it.richItemRenderer && it.richItemRenderer.content) ||
+            (it.richSectionRenderer && it.richSectionRenderer.content) ||
+            (it.itemSectionRenderer && it.itemSectionRenderer.contents && it.itemSectionRenderer.contents.length === 1 && it.itemSectionRenderer.contents[0]);
+    if (c && c !== it) {
+      for (var j = 0; j < AD_ITEMS.length; j++) {
+        if (Object.prototype.hasOwnProperty.call(c, AD_ITEMS[j])) return true;
+      }
+    }
+    return false;
+  }
+
+  function strip(o, depth) {
+    if (!o || typeof o !== 'object' || depth > 40) return o;
+    try {
+      if (Array.isArray(o)) {
+        for (var i = o.length - 1; i >= 0; i--) {
+          if (isAdItem(o[i])) o.splice(i, 1);
+          else strip(o[i], depth + 1);
+        }
+        return o;
+      }
+      for (var k = 0; k < AD_KEYS.length; k++) {
+        if (Object.prototype.hasOwnProperty.call(o, AD_KEYS[k])) delete o[AD_KEYS[k]];
+      }
+      for (var key in o) {
+        if (!Object.prototype.hasOwnProperty.call(o, key)) continue;
+        var v = o[key];
+        if (v && typeof v === 'object') strip(v, depth + 1);
+      }
+    } catch (e) { log('strip error ' + e); }
+    return o;
+  }
+
+  // JSON.parse
+  try {
+    var origParse = JSON.parse;
+    JSON.parse = function (text) {
+      var r = origParse.apply(this, arguments);
+      try { if (typeof text === 'string' && AD_RE.test(text)) strip(r, 0); } catch (e) {}
+      return r;
+    };
+  } catch (e) {}
+
+  // fetch(...).json() / .text()
+  try {
+    var RP = window.Response && window.Response.prototype;
+    if (RP) {
+      var origJson = RP.json;
+      RP.json = function () {
+        return origJson.apply(this, arguments).then(function (r) {
+          try { strip(r, 0); } catch (e) {}
+          return r;
+        });
+      };
+      var origText = RP.text;
+      RP.text = function () {
+        var url = this.url || '';
+        return origText.apply(this, arguments).then(function (t) {
+          try {
+            if (url.indexOf('/youtubei/') !== -1 && AD_RE.test(t)) {
+              var j = JSON.parse(t); // already stripped by hooked parse
+              return JSON.stringify(j);
+            }
+          } catch (e) {}
+          return t;
+        });
+      };
+    }
+  } catch (e) {}
+
+  // Inline page data
+  ['ytInitialPlayerResponse', 'ytInitialData', 'ytInitialReelWatchSequenceResponse'].forEach(function (name) {
+    try {
+      var val = window[name];
+      Object.defineProperty(window, name, {
+        configurable: true,
+        get: function () { return val; },
+        set: function (x) { val = strip(x, 0); }
+      });
+      if (val) strip(val, 0);
+    } catch (e) {}
+  });
+
+  /* ---------- 2. Hide anything that still slips through ---------- */
+  var CSS = [
+    'ytm-promoted-sparkles-web-renderer', 'ytm-promoted-sparkles-text-search-renderer',
+    'ytm-promoted-video-renderer', 'ytm-companion-ad-renderer', 'ytm-companion-slot',
+    'ad-slot-renderer', 'ytm-ad-slot-renderer', 'ytm-statement-banner-renderer',
+    'ytm-mealbar-promo-renderer', 'ytm-brand-video-singleton-renderer',
+    'ytm-merch-shelf-renderer', 'ytm-in-feed-ad-layout-renderer', 'ytm-banner-promo-renderer',
+    'ytm-rich-item-renderer:has(ad-slot-renderer)', 'ytm-rich-item-renderer:has(ytm-ad-slot-renderer)',
+    'ytm-item-section-renderer:has(ytm-promoted-sparkles-web-renderer)',
+    '.ytp-ad-module', '.ytp-ad-overlay-container', '.ytp-ad-player-overlay', '.video-ads',
+    '#player-ads', '.ytm-promoted-sparkles-web-renderer', 'ytm-paid-content-overlay-renderer',
+    'ytm-upsell-dialog-renderer', '.mealbar-promo-renderer', 'ytm-popup-container:has(ytm-upsell-dialog-renderer)'
+  ].join(',') + '{display:none!important}';
+  function addCss() {
+    try {
+      if (document.getElementById('yougo-css')) return;
+      var s = document.createElement('style');
+      s.id = 'yougo-css';
+      s.textContent = CSS + '.yougo-pip video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;background:#000!important;object-fit:contain!important}' +
+        '#yougo-toast{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);background:rgba(20,20,20,.92);color:#fff;font:14px sans-serif;padding:10px 16px;border-radius:20px;z-index:2147483647;pointer-events:none;transition:opacity .3s}';
+      (document.head || document.documentElement).appendChild(s);
+    } catch (e) {}
+  }
+  addCss();
+  document.addEventListener('DOMContentLoaded', addCss);
+
+  function toast(msg) {
+    try {
+      var t = document.getElementById('yougo-toast');
+      if (!t) { t = document.createElement('div'); t.id = 'yougo-toast'; document.body.appendChild(t); }
+      t.textContent = msg; t.style.opacity = '1';
+      clearTimeout(t._h); t._h = setTimeout(function () { t.style.opacity = '0'; }, 2200);
+    } catch (e) {}
+  }
+
+  /* ---------- 3. Safety net: if an ad still plays, skip it ---------- */
+  function adGuard() {
+    try {
+      var player = document.querySelector('.ad-showing, .ad-interrupting');
+      if (player) {
+        var v = player.querySelector('video');
+        if (v) {
+          v.muted = true;
+          if (isFinite(v.duration) && v.duration > 0) v.currentTime = v.duration;
+          v.playbackRate = 16;
+        }
+        var btn = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .ytm-skip-ad-button, button[class*="skip-ad"]');
+        if (btn) btn.click();
+      }
+    } catch (e) {}
+  }
+
+  /* ---------- 4. SponsorBlock (skip sponsored parts inside videos) ---------- */
+  var sbOn = true;
+  try { sbOn = localStorage.getItem('yougo_sb') !== '0'; } catch (e) {}
+  var sbId = null, sbSegs = [], sbDone = {};
+  function currentId() {
+    try {
+      var m = location.href.match(/[?&]v=([\w-]{11})/) || location.pathname.match(/\/shorts\/([\w-]{11})/);
+      return m ? m[1] : null;
+    } catch (e) { return null; }
+  }
+  function loadSegments(id) {
+    sbId = id; sbSegs = []; sbDone = {};
+    if (!sbOn || !id) return;
+    var url = 'https://sponsor.ajay.app/api/skipSegments?videoID=' + id +
+      '&categories=' + encodeURIComponent('["sponsor","selfpromo","interaction","intro","outro"]');
+    try {
+      fetch(url).then(function (r) { return r.ok ? r.json() : []; }).then(function (d) {
+        if (sbId !== id || !Array.isArray(d)) return;
+        sbSegs = d.filter(function (s) { return s && s.segment && s.actionType !== 'full' && (s.category === 'sponsor' || s.category === 'selfpromo' || s.category === 'interaction'); })
+                  .map(function (s) { return [s.segment[0], s.segment[1], s.UUID]; });
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function sbTick(v) {
+    if (!sbOn || !sbSegs.length || !v) return;
+    var t = v.currentTime;
+    for (var i = 0; i < sbSegs.length; i++) {
+      var s = sbSegs[i];
+      if (t >= s[0] && t < s[1] - 0.3 && !sbDone[s[2]]) {
+        sbDone[s[2]] = 1;
+        v.currentTime = s[1];
+        toast('Am sărit peste reclama din clip');
+      }
+    }
+  }
+
+  /* ---------- 5. Keep playing in background ---------- */
+  try {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: function () { return false; } });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return 'visible'; } });
+    Object.defineProperty(document, 'webkitHidden', { configurable: true, get: function () { return false; } });
+    ['visibilitychange', 'webkitvisibilitychange'].forEach(function (ev) {
+      document.addEventListener(ev, function (e) { e.stopImmediatePropagation(); }, true);
+    });
+    window.addEventListener('blur', function (e) { e.stopImmediatePropagation(); }, true);
+    window.addEventListener('pagehide', function (e) { e.stopImmediatePropagation(); }, true);
+  } catch (e) {}
+
+  /* ---------- 6. Bridge to the app (play state, PiP, media controls) ---------- */
+  var lastPlaying = null;
+  function mainVideo() {
+    var vs = document.querySelectorAll('video');
+    for (var i = 0; i < vs.length; i++) { if (vs[i].src || vs[i].currentSrc) return vs[i]; }
+    return vs[0] || null;
+  }
+  function report() {
+    var v = mainVideo();
+    var playing = !!(v && !v.paused && !v.ended && v.readyState > 1);
+    if (playing !== lastPlaying) {
+      lastPlaying = playing;
+      try {
+        var title = (document.title || 'YouGo').replace(/ - YouTube$/, '');
+        if (native && native.onPlayState) native.onPlayState(playing, title);
+      } catch (e) {}
+    }
+  }
+  window.__yougoControl = function (cmd) {
+    var v = mainVideo(); if (!v) return;
+    try {
+      if (cmd === 'pause') v.pause();
+      else if (cmd === 'play') v.play();
+      else if (cmd === 'toggle') { if (v.paused) v.play(); else v.pause(); }
+      else if (cmd === 'pip-on') document.documentElement.classList.add('yougo-pip');
+      else if (cmd === 'pip-off') document.documentElement.classList.remove('yougo-pip');
+    } catch (e) {}
+  };
+  window.__yougoSetSponsorBlock = function (on) {
+    sbOn = !!on;
+    try { localStorage.setItem('yougo_sb', on ? '1' : '0'); } catch (e) {}
+    if (on) loadSegments(currentId()); else sbSegs = [];
+  };
+
+  /* ---------- main loop ---------- */
+  setInterval(function () {
+    try {
+      adGuard();
+      var id = currentId();
+      if (id !== sbId) loadSegments(id);
+      var v = mainVideo();
+      sbTick(v);
+      report();
+    } catch (e) {}
+  }, 400);
+
+  log('filter ' + window.__YOUGO_FILTER__.version + ' active');
+})();
