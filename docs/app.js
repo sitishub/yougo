@@ -373,7 +373,8 @@
       // this way did not work: move to the next one
       if (stage < 2) { pageWatch(id, stage + 1); return; }
       var box = document.createElement('div'); box.className = 'msg';
-      box.innerHTML = 'Clipul nu s-a putut încărca de pe acest server.<br><br><button class="btn red">Încearcă alt server</button>';
+      var code = 'cod ' + stage + '-' + (v.error ? v.error.code : 0) + (a && a.error ? a.error.code : 0) + '-' + v.readyState + v.networkState;
+      box.innerHTML = 'Clipul nu s-a putut încărca de pe acest server.<br><br><button class="btn red">Încearcă alt server</button><br><small style="opacity:.5">' + code + '</small>';
       box.querySelector('button').onclick = function () {
         if (serverList && serverList.length > 1) { serverList.push(serverList.shift()); set('servers', serverList); }
         pageWatch(id);
@@ -382,9 +383,14 @@
     };
     v.addEventListener('error', failed);
     if (a) a.addEventListener('error', failed);
-    // a link that neither fails nor loads (it happens on iPhone) counts as failed after 12 seconds
-    var ready = function () { return v.readyState >= 1 && (!a || a.readyState >= 1); };
-    me.watch = setTimeout(function () { if (P === me && !ready()) failed(); }, 12000);
+    // a link that neither fails nor loads counts as failed after 12 seconds.
+    // iPhone loads nothing before a tap, so there the clock starts only when the person presses play.
+    var ready = function () { return v.readyState >= (isIOS() ? 2 : 1) && (!a || a.readyState >= 1); };
+    var armWatch = function () {
+      clearTimeout(me.watch);
+      me.watch = setTimeout(function () { if (P === me && !ready()) failed(); }, 12000);
+    };
+    if (!isIOS()) armWatch();
     // lock screen / control center
     if ('mediaSession' in navigator) {
       try {
@@ -400,7 +406,21 @@
       } catch (e) {}
     }
     loadSegments(id);
-    v.play().catch(function () {}); // may need a tap on iPhone
+    if (isIOS()) {
+      // iPhone: our own big play button, so picture and sound both start from the same tap
+      var tap = document.createElement('button');
+      tap.className = 'tapplay'; tap.setAttribute('aria-label', 'Pornește');
+      tap.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+      tap.onclick = function () {
+        tap.remove(); armWatch();
+        v.play().catch(function () {});
+        if (a) a.play().catch(function () {});
+      };
+      v.parentNode.appendChild(tap);
+      v.addEventListener('play', function () { if (tap.parentNode) { tap.remove(); armWatch(); } });
+    } else {
+      v.play().catch(function () {});
+    }
   }
 
   // When the app goes to background the picture stops but the sound keeps playing;

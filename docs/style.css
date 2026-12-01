@@ -74,3 +74,5 @@ h2{font-size:17px;margin:16px 14px 10px}
 .instbar .tx span{color:var(--mut)}
 .instbar .btn{flex:none;padding:8px 14px}
 .instbar .x{flex:none;background:none;border:0;color:var(--mut);font-size:22px;line-height:1;padding:0 2px;cursor:pointer}
+.player .tapplay{position:absolute;inset:0;margin:auto;width:76px;height:76px;border-radius:50%;border:0;background:rgba(0,0,0,.6);display:grid;place-items:center;cursor:pointer;z-index:2}
+.player .tapplay svg{width:40px;height:40px;fill:#fff;margin-left:4px}
