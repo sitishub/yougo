@@ -215,7 +215,7 @@
       '<h2 style="margin:24px 0 0">Linkuri</h2>' +
       '<div class="row"><div class="l">GitHub<small>github.com/sitishub/yougo</small></div><a class="btn" href="https://github.com/sitishub/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.5 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.6 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -349,7 +349,9 @@
 
   function startPlayer(id, d, vUrl, aUrl, stage) {
     var v = $('#pv');
-    var a = aUrl ? new Audio() : null;
+    // one sound element for the whole visit: with the screen off the phone lets an element that already
+    // played start the next clip, a brand new one it may refuse
+    var a = aUrl ? (AUD || (AUD = new Audio())) : null;
     P = { id: id, v: v, a: a, segs: [], done: {}, hidden: false, ctl: new AbortController() };
     var me = P;
     var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
@@ -406,10 +408,14 @@
       skipIfAuto(me);
     };
     on('error', failed);
-    if (a) a.addEventListener('error', failed);
+    if (a) a.addEventListener('error', failed, { signal: me.ctl.signal });
     // a link that neither fails nor loads counts as failed after 12 seconds.
     // iPhone loads nothing before a tap, so there the clock starts only when the person presses play.
-    var ready = function () { return v.readyState >= (isIOS() ? 2 : 1) && (!a || a.readyState >= 1); };
+    // With the screen off only the sound matters: the phone does not load the picture then.
+    var ready = function () {
+      if (document.hidden && a) return a.readyState >= 1;
+      return v.readyState >= (isIOS() ? 2 : 1) && (!a || a.readyState >= 1);
+    };
     var armWatch = function () {
       clearTimeout(me.watch);
       me.watch = setTimeout(function () { if (P === me && !ready()) failed(); }, 12000);
@@ -445,9 +451,12 @@
     } else {
       if (isIOS()) armWatch();
       v.play().catch(function () {});
+      // screen off: the picture does not start, so the sound starts by itself
+      if (a && document.hidden) { a.currentTime = 0; a.play().catch(function () {}); }
     }
     autoNext(me, d);
   }
+  var AUD = null;
 
   /* ---------------- next clip ----------------
      When a clip ends, the first clip under "Următoarele" starts by itself. Its details are fetched
@@ -462,15 +471,20 @@
     var v = me.v, next = nextOf(d), asked = false;
     if (!next) return;
     var path = 'videos/' + encodeURIComponent(next) + (isIOS() && MSE ? '?local=true' : '');
-    v.addEventListener('timeupdate', function () {
-      if (asked || P !== me || !v.duration || v.duration - v.currentTime > 40) return;
-      asked = true;
-      api(path).then(function (r) { ahead[path] = { r: r, t: Date.now() }; }).catch(function () {});
-    }, { signal: me.ctl.signal });
+    // with the screen off on Android the picture stands still and only the sound plays,
+    // so the end of the clip is watched on whichever of the two is moving
+    var els = me.a ? [v, me.a] : [v];
+    els.forEach(function (m) {
+      m.addEventListener('timeupdate', function () {
+        if (asked || P !== me || !m.duration || m.duration - m.currentTime > 40) return;
+        asked = true;
+        api(path).then(function (r) { ahead[path] = { r: r, t: Date.now() }; }).catch(function () {});
+      }, { signal: me.ctl.signal });
+      m.addEventListener('ended', function () {
+        if (P === me && !me.wentNext) { me.wentNext = true; autoChain = true; location.hash = '#/watch?v=' + me.next; }
+      }, { signal: me.ctl.signal });
+    });
     me.next = next;
-    v.addEventListener('ended', function () {
-      if (P === me) { autoChain = true; location.hash = '#/watch?v=' + next; }
-    }, { signal: me.ctl.signal });
   }
   // a clip started by itself that cannot be played is skipped, so the chain does not stop
   var autoChain = false;
@@ -484,6 +498,7 @@
      the file is), so here the app downloads the clip itself, piece by piece, picture and sound separately,
      and hands the pieces to the player (MediaSource, the same way YouTube's own site plays). */
   var MSE = window.ManagedMediaSource || window.MediaSource;
+  var startAt = 0; // where the next drawn clip starts (after joined clips, so playback goes on from the same second)
   function useMse(d) { return isIOS() && !!MSE && !d.liveNow; }
 
   function parseSidx(buf, indexStart) {
@@ -516,6 +531,7 @@
     var me = P, st = me.mse;
     var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
     me.auto = autoChain; autoChain = false;
+    me.startAt = startAt; startAt = 0;
     on('playing', function () { clearTimeout(me.watch); }); // it really plays: the 'stuck' check is over
     var ms = new MSE();
     v.disableRemotePlayback = true; // required by iPhone for this kind of player
@@ -583,7 +599,15 @@
       if (ahead - t > (document.hidden ? 180 : 30)) return;
       var seg = null;
       for (var i = 0; i < tr.segs.length; i++) if (tr.segs[i].t1 > ahead + 0.05) { seg = tr.segs[i]; break; }
-      if (!seg) { tr.ended = true; maybeEnd(); return; }
+      if (!seg) {
+        var k = tr === tv ? 0 : 1;
+        if (document.hidden && me.next && !prepFailed) {
+          if (!nx) prepNext();
+          if (nx && !nx.used[k]) { joinTrack(tr, k); return; }
+          if (chainBusy) return; // the next clip is still on its way: do not close the stream yet
+        }
+        tr.ended = true; maybeEnd(); return;
+      }
       tr.busy = true;
       var gen = tr.gen;
       get(tr.url, seg.a, seg.b).then(function (buf) {
@@ -606,6 +630,81 @@
     }
     function pumpAll() { tracks.forEach(pump); }
 
+    /* Screen off: when a clip ends the iPhone puts the app to sleep before the next clip can load.
+       So the next clip is fetched a couple of minutes early and joined to the end of this one, in the
+       same player, and the sound simply goes on. Back on screen, the page is redrawn for the clip that plays. */
+    var cur = { id: id, d: d, off: 0 }, nx = null, chainBusy = false, prepFailed = false;
+    function idle(sb) {
+      return sb.updating ? new Promise(function (ok) { sb.addEventListener('updateend', ok, { once: true }); }).then(function () { return idle(sb); }) : Promise.resolve();
+    }
+    // the two clips rarely meet to the millisecond: a small hole at the seam is jumped over
+    function overSeam() {
+      if (nx && nx.joined === 2 && v.currentTime < nx.off && nx.off - v.currentTime < 2) {
+        var ends = tracks.map(function (x) { return bufferedEnd(x, v.currentTime); });
+        if (Math.min.apply(null, ends) - v.currentTime < 0.3) { try { v.currentTime = nx.off + 0.05; } catch (e) {} }
+      }
+    }
+    on('waiting', overSeam);
+    function lastT1(tr) { return tr.segs && tr.segs.length ? tr.segs[tr.segs.length - 1].t1 : 0; }
+    function prepNext() {
+      if (nx || chainBusy || prepFailed || !me.next || st.dead) return;
+      chainBusy = true;
+      var nid = me.next, path = 'videos/' + encodeURIComponent(nid) + '?local=true', pre = ahead[path];
+      (pre && Date.now() - pre.t < 10 * 60e3 ? Promise.resolve(pre.r) : api(path)).then(function (r) {
+        var f2 = pickFormats(r.data);
+        if (!f2 || !f2.vf || !f2.af || r.data.liveNow) throw new Error('fmt');
+        var t2 = [f2.vf, f2.af].map(function (x) { return { url: absolutize(x.url, r.base), type: x.type, init: x.init, index: x.index }; });
+        return Promise.all(t2.map(setup)).then(function () {
+          if (st.dead || P !== me) return;
+          nx = { id: nid, d: r.data, t: t2, used: [false, false], joined: 0, off: Math.max(lastT1(tv), lastT1(ta)) };
+        });
+      }).catch(function () { prepFailed = true; }).then(function () { chainBusy = false; if (P === me) pumpAll(); });
+    }
+    function joinTrack(tr, k) {
+      var n = nx.t[k], off = nx.off, mine = nx;
+      mine.used[k] = true; tr.busy = true;
+      idle(tr.sb).then(function () {
+        if (n.type !== tr.type && tr.sb.changeType) tr.sb.changeType(n.type);
+        tr.sb.timestampOffset = off;
+        return appendTo(tr.sb, n.initBuf);
+      }).then(function () {
+        tr.url = n.url; tr.type = n.type;
+        tr.segs = n.segs.map(function (s) { return { a: s.a, b: s.b, t0: s.t0 + off, t1: s.t1 + off }; });
+        tr.ended = false; tr.busy = false;
+        mine.joined++;
+        pump(tr);
+      }, function () { prepFailed = true; tr.busy = false; tr.ended = true; maybeEnd(); });
+    }
+    // the joined clip has started playing: it becomes the current one
+    function becomeNext() {
+      var n = nx; nx = null; prepFailed = false;
+      cur = { id: n.id, d: n.d, off: n.off };
+      me.id = n.id; me.segs = []; me.done = {}; me.chained = true; me.wentNext = false;
+      me.next = nextOf(n.d);
+      addHistory(n.d);
+      try { history.replaceState(null, '', location.pathname + location.search + '#/watch?v=' + n.id); } catch (e) {}
+      if ('mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: n.d.title, artist: n.d.author,
+            artwork: [{ src: 'https://i.ytimg.com/vi/' + n.id + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
+          });
+        } catch (e) {}
+      }
+      if (!document.hidden) redrawHere();
+    }
+    // redraw the page for the clip that plays now, from the same second
+    function redrawHere() {
+      if (P !== me || !me.chained) return;
+      startAt = Math.max(0, v.currentTime - cur.off);
+      pageWatch(cur.id, 1);
+    }
+    on('timeupdate', function () {
+      if (P !== me) return;
+      if (nx && nx.joined === 2 && v.currentTime >= nx.off) becomeNext();
+      else if (document.hidden && me.next && lastT1(tv) - v.currentTime < 150) prepNext();
+    });
+
     ms.addEventListener('sourceopen', function () {
       if (st.dead) return;
       try { ms.duration = Number(d.lengthSeconds) || 0; } catch (e) {}
@@ -616,8 +715,9 @@
         return Promise.all(tracks.map(function (x) { return appendTo(x.sb, x.initBuf); }));
       }).then(function () {
         if (st.dead) return;
+        if (me.startAt) { try { v.currentTime = me.startAt; } catch (e) {} }
         pumpAll();
-        me.sync = setInterval(function () { if (P === me) { pumpAll(); sbTick(v); } }, 700);
+        me.sync = setInterval(function () { if (P === me) { pumpAll(); sbTick(v); overSeam(); } }, 700);
       }).catch(function (e) { failed(e && e.message); });
     }, { once: true });
     on('seeking', function () {
@@ -649,6 +749,7 @@
     var onVis = function () {
       if (P !== me) { document.removeEventListener('visibilitychange', onVis); return; }
       if (document.hidden) { hiddenAt = Date.now(); setTimeout(resume, 250); setTimeout(resume, 1200); pumpAll(); }
+      else redrawHere(); // back on screen after clips were joined: show the clip that plays now
     };
     document.addEventListener('visibilitychange', onVis);
     // a tap on the picture while the app is open is the person's own pause
