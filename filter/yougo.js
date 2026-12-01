@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   if (window.__YOUGO_FILTER__) return;
-  window.__YOUGO_FILTER__ = { version: '1.0.0' };
+  window.__YOUGO_FILTER__ = { version: '1.1.0' };
 
   var native = window.YouGoNative || null;
   function log(m) { try { console.log('[YouGo] ' + m); } catch (e) {} }
@@ -243,10 +243,60 @@
     if (on) loadSegments(currentId()); else sbSegs = [];
   };
 
+  /* ---------- "About YouGo": small button in the top bar with credits and links ---------- */
+  var ABOUT_LINKS = [
+    ['Buy Me A Coffee', 'https://whop.com/sitis/yougo-coffee/', true],
+    ['GitHub', 'https://github.com/sitishub/yougo', false],
+    ['Website SITIS', 'https://sitis.ro/yougo', false]];
+  // built node by node: YouTube enforces Trusted Types, so innerHTML is refused
+  function el(tag, css, text) {
+    var e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (text) e.textContent = text;
+    return e;
+  }
+  function openAbout() {
+    if (document.getElementById('yougo-about-box')) return;
+    var box = el('div', 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.72);display:flex;align-items:flex-end;justify-content:center;font-family:Roboto,Arial,sans-serif');
+    box.id = 'yougo-about-box';
+    var card = el('div', 'width:100%;max-width:480px;background:#141414;color:#f1f1f1;border-radius:18px 18px 0 0;padding:22px 18px 26px;box-sizing:border-box');
+    card.appendChild(el('div', 'font-size:20px;font-weight:700', 'YouGo'));
+    card.appendChild(el('div', 'color:#aaa;font-size:13px;margin-top:4px', 'YouTube fără reclame • versiunea ' + window.__YOUGO_FILTER__.version));
+    card.appendChild(el('div', 'margin-top:14px;font-size:14px', 'Creat de Paul Gog și echipa SITIS cu ❤️'));
+    card.appendChild(el('div', 'margin-top:16px;font-size:13px;color:#aaa', 'Susține YouGo'));
+    ABOUT_LINKS.forEach(function (l) {
+      var a = el('a', 'display:block;margin:10px 0 0;padding:14px;border-radius:12px;text-decoration:none;font-weight:600;font-size:15px;text-align:center;' +
+        (l[2] ? 'background:#ff0033;color:#fff' : 'background:#272727;color:#f1f1f1'), l[0]);
+      a.href = l[1];
+      card.appendChild(a);
+    });
+    var close = el('button', 'display:block;width:100%;margin-top:14px;padding:12px;border:0;border-radius:12px;background:transparent;color:#aaa;font-size:14px', 'Închide');
+    close.type = 'button';
+    close.addEventListener('click', function () { box.remove(); });
+    card.appendChild(close);
+    box.appendChild(card);
+    box.addEventListener('click', function (e) { if (e.target === box) box.remove(); });
+    document.body.appendChild(box);
+  }
+  function aboutButton() {
+    if (document.getElementById('yougo-about-btn')) return;
+    var logo = document.querySelector('ytm-home-logo');
+    if (!logo || !logo.parentNode) return;
+    var b = document.createElement('button');
+    b.id = 'yougo-about-btn';
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Despre YouGo');
+    b.style.cssText = 'background:#ff0033;color:#fff;border:0;border-radius:10px;font:700 11px Roboto,Arial,sans-serif;padding:5px 8px;margin:0 6px;align-self:center;flex:none';
+    b.textContent = 'YouGo';
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openAbout(); });
+    logo.parentNode.insertBefore(b, logo.nextSibling);
+  }
+
   /* ---------- main loop ---------- */
   setInterval(function () {
     try {
       adGuard();
+      aboutButton();
       var id = currentId();
       if (id !== sbId) loadSegments(id);
       var v = mainVideo();

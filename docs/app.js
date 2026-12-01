@@ -212,7 +212,12 @@
       '<div class="row"><div class="l">Importă abonamentele din YouTube<small>Fișierul „subscriptions.csv” din Google Takeout</small></div><label class="btn">Alege<input type="file" id="imp" accept=".csv,.json,text/csv" hidden></label></div>' +
       '<div class="row"><div class="l">Salvează abonamentele<small>Ca să le muți pe alt telefon</small></div><button class="btn" id="exp">Salvează</button></div>' +
       '<div class="row"><div class="l">Abonamente<small>' + subs().length + ' canale</small></div></div>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.0 • fără reclame</p></div>';
+      '<h2 style="margin:24px 0 0">Susține YouGo</h2>' +
+      '<div class="row"><div class="l">Buy Me A Coffee<small>❤️ Dacă îți place YouGo, ne poți cinsti cu o cafea</small></div><a class="btn red" href="https://whop.com/sitis/yougo-coffee/" target="_blank" rel="noopener">Deschide</a></div>' +
+      '<h2 style="margin:24px 0 0">Linkuri</h2>' +
+      '<div class="row"><div class="l">GitHub<small>github.com/sitishub/yougo</small></div><a class="btn" href="https://github.com/sitishub/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
+      '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
+      '<p class="empty" style="padding:20px 0">YouGo 1.1 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
