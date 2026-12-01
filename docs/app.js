@@ -215,7 +215,7 @@
       '<h2 style="margin:24px 0 0">Linkuri</h2>' +
       '<div class="row"><div class="l">GitHub<small>github.com/sitishub/yougo</small></div><a class="btn" href="https://github.com/sitishub/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.4 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.5 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -261,9 +261,23 @@
   /* ---------------- player ---------------- */
   var P = null; // current player state
 
+  /* One video element for the whole visit: when one clip ends and the next starts on its own, iPhone lets it
+     play without a new tap only if it is the same element the person already started once. */
+  var VID = null;
+  function videoEl(poster) {
+    if (!VID) {
+      VID = document.createElement('video');
+      VID.id = 'pv'; VID.controls = true; VID.preload = 'auto';
+      VID.setAttribute('playsinline', ''); VID.setAttribute('webkit-playsinline', '');
+      VID.addEventListener('playing', function () { VID._started = true; });
+    }
+    VID.poster = poster;
+    return VID;
+  }
+
   function destroyPlayer() {
     if (!P) return;
-    try { clearInterval(P.sync); clearTimeout(P.watch); if (P.mse) P.mse.dead = true; } catch (e) {}
+    try { clearInterval(P.sync); clearTimeout(P.watch); if (P.mse) P.mse.dead = true; if (P.ctl) P.ctl.abort(); } catch (e) {}
     try { P.v.pause(); P.v.removeAttribute('src'); P.v.load(); } catch (e) {}
     try { if (P.a) { P.a.pause(); P.a.removeAttribute('src'); P.a.load(); } } catch (e) {}
     P = null;
@@ -302,11 +316,13 @@
     if (stage === 0 && isIOS() && MSE) stage = 1;
     var viaProxy = stage >= 1;
     setTab(''); destroyPlayer(); loading();
-    api('videos/' + encodeURIComponent(id) + (viaProxy ? '?local=true' : '')).then(function (r) {
+    var path = 'videos/' + encodeURIComponent(id) + (viaProxy ? '?local=true' : '');
+    var pre = ahead[path]; delete ahead[path];
+    (pre && Date.now() - pre.t < 10 * 60e3 ? Promise.resolve(pre.r) : api(path)).then(function (r) {
       var d = r.data, base = r.base;
       var f = pickFormats(d, stage === 2) || (stage === 2 ? pickFormats(d) : null);
       addHistory(d);
-      view.innerHTML = '<div class="player"><video id="pv" playsinline webkit-playsinline controls preload="auto" poster="https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg"></video>' +
+      view.innerHTML = '<div class="player"><div id="pvslot"></div>' +
         (f ? '' : '<div class="msg">Clipul nu poate fi redat acum (poate fi cu restricție de vârstă sau live).</div>') + '</div>' +
         '<div class="info"><h1>' + esc(d.title) + '</h1><div class="s">' + esc(fmtViews(d.viewCount)) + ' • ' + esc(d.publishedText || '') + '</div>' +
         '<div class="chan"><a class="n" href="#/channel?id=' + encodeURIComponent(d.authorId) + '">' + esc(d.author) + '</a>' +
@@ -314,6 +330,7 @@
         '<div class="opts"><button class="btn" id="shareBtn">Distribuie</button><span class="btn" style="cursor:default">' + esc(f && f.label || '') + '</span></div>' +
         (d.description ? '<div class="desc" id="desc">' + esc(d.description) + '</div>' : '') + '</div>' +
         '<h2>Următoarele</h2><div class="rel">' + (d.recommendedVideos || []).map(card).join('') + '</div>';
+      $('#pvslot').replaceWith(videoEl('https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg'));
       $('#subBtn').onclick = function () {
         toggleSub(d.authorId, d.author);
         var on = isSub(d.authorId); this.textContent = on ? 'Abonat' : 'Abonează-te'; this.className = 'btn ' + (on ? '' : 'white');
@@ -333,8 +350,11 @@
   function startPlayer(id, d, vUrl, aUrl, stage) {
     var v = $('#pv');
     var a = aUrl ? new Audio() : null;
-    P = { id: id, v: v, a: a, segs: [], done: {}, hidden: false };
+    P = { id: id, v: v, a: a, segs: [], done: {}, hidden: false, ctl: new AbortController() };
     var me = P;
+    var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
+    me.auto = autoChain; autoChain = false;
+    on('playing', function () { clearTimeout(me.watch); }); // it really plays: the 'stuck' check is over
     v.src = vUrl;
     try { v.load(); } catch (e) {} // iPhone ignores preload; this makes it fetch the start of the clip now
     if (a) {
@@ -351,14 +371,14 @@
       v.muted = true;
       a.src = aUrl; a.preload = 'auto';
       // keep the sound locked to the picture
-      v.addEventListener('play', function () { if (P && P.a === a) { a.currentTime = v.currentTime; a.play().catch(function () {}); } });
-      v.addEventListener('pause', function () { if (P && P.a === a && !document.hidden) a.pause(); });
-      v.addEventListener('seeking', function () { if (P && P.a === a) a.currentTime = v.currentTime; });
-      v.addEventListener('waiting', function () { if (P && P.a === a && !document.hidden) a.pause(); });
-      v.addEventListener('playing', function () { if (P && P.a === a) { a.currentTime = v.currentTime; a.play().catch(function () {}); } });
-      v.addEventListener('ratechange', function () { a.playbackRate = v.playbackRate; });
-      v.addEventListener('volumechange', function () { if (!v.muted) { a.volume = v.volume; v.muted = true; } });
-      v.addEventListener('ended', function () { a.pause(); });
+      on('play', function () { if (P && P.a === a) { a.currentTime = v.currentTime; a.play().catch(function () {}); } });
+      on('pause', function () { if (P && P.a === a && !document.hidden) a.pause(); });
+      on('seeking', function () { if (P && P.a === a) a.currentTime = v.currentTime; });
+      on('waiting', function () { if (P && P.a === a && !document.hidden) a.pause(); });
+      on('playing', function () { if (P && P.a === a) { a.currentTime = v.currentTime; a.play().catch(function () {}); } });
+      on('ratechange', function () { a.playbackRate = v.playbackRate; });
+      on('volumechange', function () { if (!v.muted) { a.volume = v.volume; v.muted = true; } });
+      on('ended', function () { a.pause(); });
       P.sync = setInterval(function () {
         if (!P || P.a !== a) return;
         if (document.hidden) return; // in background only the sound keeps going
@@ -368,13 +388,13 @@
     } else {
       P.sync = setInterval(function () { sbTick(v); }, 500);
     }
-    v.addEventListener('timeupdate', function () { sbTick(v); });
+    on('timeupdate', function () { sbTick(v); });
     var failed = function () {
       if (P !== me || P.failed) return;
       P.failed = true;
       clearTimeout(me.watch);
       // this way did not work: move to the next one
-      if (stage < 2) { pageWatch(id, stage + 1); return; }
+      if (stage < 2) { autoChain = me.auto; pageWatch(id, stage + 1); return; }
       var box = document.createElement('div'); box.className = 'msg';
       var code = 'cod ' + stage + '-' + (v.error ? v.error.code : 0) + (a && a.error ? a.error.code : 0) + '-' + v.readyState + v.networkState;
       box.innerHTML = 'Clipul nu s-a putut încărca de pe acest server.<br><br><button class="btn red">Încearcă alt server</button><br><small style="opacity:.5">' + code + '</small>';
@@ -383,8 +403,9 @@
         pageWatch(id);
       };
       v.parentNode.appendChild(box);
+      skipIfAuto(me);
     };
-    v.addEventListener('error', failed);
+    on('error', failed);
     if (a) a.addEventListener('error', failed);
     // a link that neither fails nor loads counts as failed after 12 seconds.
     // iPhone loads nothing before a tap, so there the clock starts only when the person presses play.
@@ -409,7 +430,7 @@
       } catch (e) {}
     }
     loadSegments(id);
-    if (isIOS()) {
+    if (isIOS() && !v._started) {
       // iPhone: our own big play button, so picture and sound both start from the same tap
       var tap = document.createElement('button');
       tap.className = 'tapplay'; tap.setAttribute('aria-label', 'Pornește');
@@ -420,10 +441,42 @@
         if (a) a.play().catch(function () {});
       };
       v.parentNode.appendChild(tap);
-      v.addEventListener('play', function () { if (tap.parentNode) { tap.remove(); armWatch(); } });
+      on('play', function () { if (tap.parentNode) { tap.remove(); armWatch(); } });
     } else {
+      if (isIOS()) armWatch();
       v.play().catch(function () {});
     }
+    autoNext(me, d);
+  }
+
+  /* ---------------- next clip ----------------
+     When a clip ends, the first clip under "Următoarele" starts by itself. Its details are fetched
+     ~40 s before the end, so the switch is quick even with the screen locked. */
+  var ahead = {};
+  function nextOf(d) {
+    var seen = {}; get('history', []).slice(0, 30).forEach(function (h) { seen[h.videoId] = 1; });
+    var list = (d.recommendedVideos || []).filter(function (x) { return x.videoId && !x.liveNow && x.lengthSeconds > 0; });
+    return (list.filter(function (x) { return !seen[x.videoId]; })[0] || list[0] || {}).videoId;
+  }
+  function autoNext(me, d) {
+    var v = me.v, next = nextOf(d), asked = false;
+    if (!next) return;
+    var path = 'videos/' + encodeURIComponent(next) + (isIOS() && MSE ? '?local=true' : '');
+    v.addEventListener('timeupdate', function () {
+      if (asked || P !== me || !v.duration || v.duration - v.currentTime > 40) return;
+      asked = true;
+      api(path).then(function (r) { ahead[path] = { r: r, t: Date.now() }; }).catch(function () {});
+    }, { signal: me.ctl.signal });
+    me.next = next;
+    v.addEventListener('ended', function () {
+      if (P === me) { autoChain = true; location.hash = '#/watch?v=' + next; }
+    }, { signal: me.ctl.signal });
+  }
+  // a clip started by itself that cannot be played is skipped, so the chain does not stop
+  var autoChain = false;
+  function skipIfAuto(me) {
+    if (!me.auto) return;
+    setTimeout(function () { if (P === me && me.next) { autoChain = true; location.hash = '#/watch?v=' + me.next; } }, 2000);
   }
 
   /* ---------------- iPhone player ----------------
@@ -459,8 +512,11 @@
 
   function startMse(id, d, f, base, stage) {
     var v = $('#pv');
-    P = { id: id, v: v, a: null, segs: [], done: {}, hidden: false, mse: { dead: false } };
+    P = { id: id, v: v, a: null, segs: [], done: {}, hidden: false, mse: { dead: false }, ctl: new AbortController() };
     var me = P, st = me.mse;
+    var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
+    me.auto = autoChain; autoChain = false;
+    on('playing', function () { clearTimeout(me.watch); }); // it really plays: the 'stuck' check is over
     var ms = new MSE();
     v.disableRemotePlayback = true; // required by iPhone for this kind of player
     v.src = URL.createObjectURL(ms);
@@ -468,7 +524,7 @@
     var failed = function (why) {
       if (P !== me || me.failed) return;
       me.failed = true; st.dead = true; clearTimeout(me.watch);
-      if (stage < 1) { pageWatch(id, stage + 1); return; }
+      if (stage < 1) { autoChain = me.auto; pageWatch(id, stage + 1); return; }
       var box = document.createElement('div'); box.className = 'msg';
       box.innerHTML = 'Clipul nu s-a putut încărca de pe acest server.<br><br><button class="btn red">Încearcă alt server</button><br><small style="opacity:.5">cod m' + stage + '-' + esc(why || '') + '</small>';
       box.querySelector('button').onclick = function () {
@@ -476,6 +532,7 @@
         pageWatch(id);
       };
       v.parentNode.appendChild(box);
+      skipIfAuto(me);
     };
 
     function get(url, a, b, tries) {
@@ -563,7 +620,7 @@
         me.sync = setInterval(function () { if (P === me) { pumpAll(); sbTick(v); } }, 700);
       }).catch(function (e) { failed(e && e.message); });
     }, { once: true });
-    v.addEventListener('seeking', function () {
+    on('seeking', function () {
       tracks.forEach(function (x) {
         x.ended = false;
         // a jump outside what is already loaded: stop waiting for the old piece and fetch from the new place
@@ -571,8 +628,8 @@
       });
       pumpAll();
     });
-    v.addEventListener('timeupdate', function () { sbTick(v); if (!v.paused) lastPlay = Date.now(); if (document.hidden) pumpAll(); });
-    v.addEventListener('error', function () { failed('v' + (v.error ? v.error.code : 0)); });
+    on('timeupdate', function () { sbTick(v); if (!v.paused) lastPlay = Date.now(); if (document.hidden) pumpAll(); });
+    on('error', function () { failed('v' + (v.error ? v.error.code : 0)); });
 
     // Locking the screen makes iPhone pause the clip by itself. If the person did not ask for the pause
     // (from the app or the lock screen controls), start it again right away.
@@ -584,8 +641,8 @@
       if (Date.now() - lastPlay > 3000) return; // it was not playing just before: leave it alone
       v.play().catch(function () {});
     };
-    v.addEventListener('play', function () { userPaused = false; visiblePauseAt = 0; });
-    v.addEventListener('pause', function () {
+    on('play', function () { userPaused = false; visiblePauseAt = 0; });
+    on('pause', function () {
       if (document.hidden) setTimeout(resume, 250);
       else visiblePauseAt = Date.now();
     });
@@ -595,7 +652,7 @@
     };
     document.addEventListener('visibilitychange', onVis);
     // a tap on the picture while the app is open is the person's own pause
-    v.addEventListener('click', function () { if (!v.paused) userPaused = true; });
+    on('click', function () { if (!v.paused) userPaused = true; });
 
     if ('mediaSession' in navigator) {
       try {
@@ -615,12 +672,16 @@
       clearTimeout(me.watch);
       me.watch = setTimeout(function () { if (P === me && v.readyState < 2) failed('t' + v.readyState); }, 15000);
     };
-    var tap = document.createElement('button');
-    tap.className = 'tapplay'; tap.setAttribute('aria-label', 'Pornește');
-    tap.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
-    tap.onclick = function () { tap.remove(); armWatch(); v.play().catch(function () {}); };
-    v.parentNode.appendChild(tap);
-    v.addEventListener('play', function () { if (tap.parentNode) { tap.remove(); armWatch(); } });
+    if (v._started) { armWatch(); v.play().catch(function () {}); }  // next clip of an already started visit
+    else {
+      var tap = document.createElement('button');
+      tap.className = 'tapplay'; tap.setAttribute('aria-label', 'Pornește');
+      tap.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+      tap.onclick = function () { tap.remove(); armWatch(); v.play().catch(function () {}); };
+      v.parentNode.appendChild(tap);
+      on('play', function () { if (tap.parentNode) { tap.remove(); armWatch(); } });
+    }
+    autoNext(me, d);
   }
 
   // When the app goes to background the picture stops but the sound keeps playing;
