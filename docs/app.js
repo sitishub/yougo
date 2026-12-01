@@ -215,7 +215,7 @@
       '<h2 style="margin:24px 0 0">Linkuri</h2>' +
       '<div class="row"><div class="l">GitHub<small>github.com/sitishub/yougo</small></div><a class="btn" href="https://github.com/sitishub/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.3 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.4 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -522,7 +522,8 @@
     function pump(tr) {
       if (st.dead || tr.busy || !tr.sb || ms.readyState !== 'open') return;
       var t = v.currentTime, ahead = bufferedEnd(tr, t);
-      if (ahead - t > 30) return;
+      // with the screen locked the phone wakes the app rarely, so keep a few minutes ready instead of 30 s
+      if (ahead - t > (document.hidden ? 180 : 30)) return;
       var seg = null;
       for (var i = 0; i < tr.segs.length; i++) if (tr.segs[i].t1 > ahead + 0.05) { seg = tr.segs[i]; break; }
       if (!seg) { tr.ended = true; maybeEnd(); return; }
@@ -570,8 +571,31 @@
       });
       pumpAll();
     });
-    v.addEventListener('timeupdate', function () { sbTick(v); });
+    v.addEventListener('timeupdate', function () { sbTick(v); if (!v.paused) lastPlay = Date.now(); if (document.hidden) pumpAll(); });
     v.addEventListener('error', function () { failed('v' + (v.error ? v.error.code : 0)); });
+
+    // Locking the screen makes iPhone pause the clip by itself. If the person did not ask for the pause
+    // (from the app or the lock screen controls), start it again right away.
+    var userPaused = false, lastPlay = 0, visiblePauseAt = 0, hiddenAt = 0;
+    var resume = function () {
+      if (P !== me || userPaused || !v.paused || v.ended) return;
+      // paused while the app was still on screen, well before the lock: that was the person
+      if (visiblePauseAt && hiddenAt - visiblePauseAt > 1500) return;
+      if (Date.now() - lastPlay > 3000) return; // it was not playing just before: leave it alone
+      v.play().catch(function () {});
+    };
+    v.addEventListener('play', function () { userPaused = false; visiblePauseAt = 0; });
+    v.addEventListener('pause', function () {
+      if (document.hidden) setTimeout(resume, 250);
+      else visiblePauseAt = Date.now();
+    });
+    var onVis = function () {
+      if (P !== me) { document.removeEventListener('visibilitychange', onVis); return; }
+      if (document.hidden) { hiddenAt = Date.now(); setTimeout(resume, 250); setTimeout(resume, 1200); pumpAll(); }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    // a tap on the picture while the app is open is the person's own pause
+    v.addEventListener('click', function () { if (!v.paused) userPaused = true; });
 
     if ('mediaSession' in navigator) {
       try {
@@ -579,8 +603,8 @@
           title: d.title, artist: d.author,
           artwork: [{ src: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
         });
-        navigator.mediaSession.setActionHandler('play', function () { v.play(); });
-        navigator.mediaSession.setActionHandler('pause', function () { v.pause(); });
+        navigator.mediaSession.setActionHandler('play', function () { userPaused = false; v.play(); });
+        navigator.mediaSession.setActionHandler('pause', function () { userPaused = true; v.pause(); });
         navigator.mediaSession.setActionHandler('seekbackward', function () { v.currentTime = Math.max(0, v.currentTime - 10); });
         navigator.mediaSession.setActionHandler('seekforward', function () { v.currentTime += 10; });
       } catch (e) {}
