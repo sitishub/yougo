@@ -215,7 +215,7 @@
       '<h2 style="margin:24px 0 0">Linkuri</h2>' +
       '<div class="row"><div class="l">GitHub<small>github.com/sitishub/yougo</small></div><a class="btn" href="https://github.com/sitishub/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.6 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.7 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -429,8 +429,8 @@
           artwork: [{ src: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
         });
         var media = a || v;
-        navigator.mediaSession.setActionHandler('play', function () { if (document.hidden && a) a.play(); else v.play(); });
-        navigator.mediaSession.setActionHandler('pause', function () { v.pause(); if (a) a.pause(); });
+        navigator.mediaSession.setActionHandler('play', function () { me.userPaused = false; if (document.hidden && a) a.play(); else v.play(); });
+        navigator.mediaSession.setActionHandler('pause', function () { me.userPaused = true; v.pause(); if (a) a.pause(); });
         navigator.mediaSession.setActionHandler('seekbackward', function () { v.currentTime = Math.max(0, v.currentTime - 10); if (a) a.currentTime = media.currentTime - 10; });
         navigator.mediaSession.setActionHandler('seekforward', function () { v.currentTime += 10; if (a) a.currentTime = v.currentTime; });
       } catch (e) {}
@@ -454,9 +454,37 @@
       // screen off: the picture does not start, so the sound starts by itself
       if (a && document.hidden) { a.currentTime = 0; a.play().catch(function () {}); }
     }
+    // a pause the person did not ask for: start again
+    var isOff = function () {
+      if (v.ended || (a && a.ended)) return false;
+      return a ? (document.hidden ? a.paused : v.paused || a.paused) : v.paused;
+    };
+    var onPause = function () {
+      if (P !== me || me.userPaused || v.ended || (a && a.ended)) return;
+      if (touchedNow()) { me.userPaused = true; return; } // the person paused it
+      retryPlay(me, isOff, function () { if (a && document.hidden) a.play().catch(function () {}); else v.play().catch(function () {}); });
+    };
+    on('play', function () { me.userPaused = false; });
+    on('pause', onPause);
+    if (a) a.addEventListener('pause', onPause, { signal: me.ctl.signal });
     autoNext(me, d);
   }
   var AUD = null;
+  // A pause the person did not ask for (a notification sound, a short system sound) is undone:
+  // the person's own pauses come from a touch in the app or from the lock screen / notification controls.
+  var lastTouch = 0;
+  ['pointerdown', 'touchstart', 'keydown'].forEach(function (t) {
+    document.addEventListener(t, function () { lastTouch = Date.now(); }, true);
+  });
+  function touchedNow() { return Date.now() - lastTouch < 1500; }
+  function retryPlay(me, isOff, play) {
+    [700, 1500, 3000, 5000, 8000, 12000].forEach(function (ms) {
+      setTimeout(function () {
+        if (P !== me || me.userPaused || touchedNow() || !isOff()) return;
+        play();
+      }, ms);
+    });
+  }
 
   /* ---------------- next clip ----------------
      When a clip ends, the first clip under "Următoarele" starts by itself. Its details are fetched
@@ -738,13 +766,17 @@
       if (P !== me || userPaused || !v.paused || v.ended) return;
       // paused while the app was still on screen, well before the lock: that was the person
       if (visiblePauseAt && hiddenAt - visiblePauseAt > 1500) return;
-      if (Date.now() - lastPlay > 3000) return; // it was not playing just before: leave it alone
+      if (pauseAt - lastPlay > 3000) return; // it was not playing just before: leave it alone
       v.play().catch(function () {});
     };
-    on('play', function () { userPaused = false; visiblePauseAt = 0; });
+    var pauseAt = 0;
+    on('play', function () { userPaused = false; me.userPaused = false; visiblePauseAt = 0; });
     on('pause', function () {
-      if (document.hidden) setTimeout(resume, 250);
-      else visiblePauseAt = Date.now();
+      pauseAt = Date.now();
+      if (v.ended || userPaused) return;
+      if (document.hidden) { setTimeout(resume, 250); retryPlay(me, function () { return v.paused && !v.ended && !userPaused; }, resume); }
+      else if (touchedNow()) { visiblePauseAt = Date.now(); userPaused = true; me.userPaused = true; } // the person's own pause
+      else retryPlay(me, function () { return v.paused && !v.ended && !userPaused; }, resume); // a notification
     });
     var onVis = function () {
       if (P !== me) { document.removeEventListener('visibilitychange', onVis); return; }
@@ -753,7 +785,7 @@
     };
     document.addEventListener('visibilitychange', onVis);
     // a tap on the picture while the app is open is the person's own pause
-    on('click', function () { if (!v.paused) userPaused = true; });
+    on('click', function () { if (!v.paused) { userPaused = true; me.userPaused = true; } });
 
     if ('mediaSession' in navigator) {
       try {
@@ -761,8 +793,8 @@
           title: d.title, artist: d.author,
           artwork: [{ src: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
         });
-        navigator.mediaSession.setActionHandler('play', function () { userPaused = false; v.play(); });
-        navigator.mediaSession.setActionHandler('pause', function () { userPaused = true; v.pause(); });
+        navigator.mediaSession.setActionHandler('play', function () { userPaused = false; me.userPaused = false; v.play(); });
+        navigator.mediaSession.setActionHandler('pause', function () { userPaused = true; me.userPaused = true; v.pause(); });
         navigator.mediaSession.setActionHandler('seekbackward', function () { v.currentTime = Math.max(0, v.currentTime - 10); });
         navigator.mediaSession.setActionHandler('seekforward', function () { v.currentTime += 10; });
       } catch (e) {}
