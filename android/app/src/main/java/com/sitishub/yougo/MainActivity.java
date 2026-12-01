@@ -57,6 +57,19 @@ public class MainActivity extends Activity {
 
     static MainActivity instance;
 
+    /**
+     * A WebView that always tells the page engine it is on screen. Without this, Android's WebView
+     * pauses the video as soon as the screen turns off or another app comes to the front.
+     */
+    static class BgWebView extends WebView {
+        BgWebView(android.content.Context c) { super(c); }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(View.VISIBLE);
+        }
+    }
+
     private WebView web;
     private FrameLayout root;
     private View customView;
@@ -100,7 +113,7 @@ public class MainActivity extends Activity {
         filterJs = loadFilter();
 
         try {
-            web = new WebView(this);
+            web = new BgWebView(this);
         } catch (Throwable t) {
             // WebView missing or being updated: show a plain message instead of crashing
             showFatal("Android System WebView lipsește sau se actualizează. Actualizează-l din Magazin Play și deschide din nou YouGo.");
@@ -234,7 +247,7 @@ public class MainActivity extends Activity {
                     web.destroy();
                 } catch (Throwable ignored) {}
                 try {
-                    web = new WebView(MainActivity.this);
+                    web = new BgWebView(MainActivity.this);
                     web.setBackgroundColor(Color.BLACK);
                     root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                     setupWebView();
@@ -460,6 +473,7 @@ public class MainActivity extends Activity {
     public void onPictureInPictureModeChanged(boolean inPip, Configuration cfg) {
         super.onPictureInPictureModeChanged(inPip, cfg);
         control(inPip ? "pip-on" : "pip-off");
+        control(inPip ? "bg-on" : "bg-off");
     }
 
     @Override
@@ -468,6 +482,19 @@ public class MainActivity extends Activity {
         resumed = false;
         // Deliberately NOT pausing the WebView so audio keeps playing in background
         try { CookieManager.getInstance().flush(); } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // screen off or another app in front: the page keeps the video going on its own
+        control("bg-on");
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        control("bg-off");
     }
 
     @Override

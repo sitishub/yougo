@@ -18,6 +18,34 @@ public class PlaybackService extends Service {
     static final int ID = 42;
     static final String ACT_SHOW = "show", ACT_TOGGLE = "toggle", ACT_STOP = "stop";
     static boolean running = false;
+    private android.os.PowerManager.WakeLock cpuLock;
+    private android.net.wifi.WifiManager.WifiLock wifiLock;
+
+    /** Keeps the processor and the Wi-Fi awake while playing with the screen off. */
+    @SuppressWarnings("deprecation")
+    private void holdLocks() {
+        try {
+            if (cpuLock == null) {
+                android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                cpuLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "YouGo:play");
+                cpuLock.setReferenceCounted(false);
+            }
+            if (!cpuLock.isHeld()) cpuLock.acquire(6 * 60 * 60 * 1000L);
+        } catch (Throwable ignored) {}
+        try {
+            if (wifiLock == null) {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "YouGo:play");
+                wifiLock.setReferenceCounted(false);
+            }
+            if (!wifiLock.isHeld()) wifiLock.acquire();
+        } catch (Throwable ignored) {}
+    }
+
+    private void dropLocks() {
+        try { if (cpuLock != null && cpuLock.isHeld()) cpuLock.release(); } catch (Throwable ignored) {}
+        try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Throwable ignored) {}
+    }
 
     static void start(Context c, String title, boolean playing) {
         Intent i = new Intent(c, PlaybackService.class);
@@ -65,6 +93,7 @@ public class PlaybackService extends Service {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             else startForeground(ID, n);
             running = true;
+            holdLocks();
         } catch (Throwable t) {
             stopSelfSafe();
         }
@@ -73,6 +102,7 @@ public class PlaybackService extends Service {
 
     private void stopSelfSafe() {
         running = false;
+        dropLocks();
         try {
             if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
             else stopForeground(true);
@@ -111,6 +141,7 @@ public class PlaybackService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        dropLocks();
         super.onDestroy();
     }
 

@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   if (window.__YOUGO_FILTER__) return;
-  window.__YOUGO_FILTER__ = { version: '1.1.0' };
+  window.__YOUGO_FILTER__ = { version: '1.2.0' };
 
   var native = window.YouGoNative || null;
   function log(m) { try { console.log('[YouGo] ' + m); } catch (e) {} }
@@ -203,8 +203,14 @@
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return 'visible'; } });
     Object.defineProperty(document, 'webkitHidden', { configurable: true, get: function () { return false; } });
     ['visibilitychange', 'webkitvisibilitychange'].forEach(function (ev) {
+      // window first: capture listeners on window run before the ones on document
+      window.addEventListener(ev, function (e) { e.stopImmediatePropagation(); }, true);
       document.addEventListener(ev, function (e) { e.stopImmediatePropagation(); }, true);
     });
+    ['freeze', 'resume'].forEach(function (ev) {
+      document.addEventListener(ev, function (e) { e.stopImmediatePropagation(); }, true);
+    });
+    document.hasFocus = function () { return true; };
     window.addEventListener('blur', function (e) { e.stopImmediatePropagation(); }, true);
     window.addEventListener('pagehide', function (e) { e.stopImmediatePropagation(); }, true);
   } catch (e) {}
@@ -227,12 +233,26 @@
       } catch (e) {}
     }
   }
+  // In background (screen off, another app, small window) a pause the user did not ask for
+  // is undone: YouTube or the phone stops the clip on its own when the app leaves the screen.
+  var bgMode = false, userPause = false, lastUserTouch = 0;
+  ['touchstart', 'mousedown', 'keydown'].forEach(function (ev) {
+    window.addEventListener(ev, function () { lastUserTouch = Date.now(); }, true);
+  });
+  document.addEventListener('pause', function (e) {
+    var v = e.target;
+    if (!bgMode || userPause || !v || v.tagName !== 'VIDEO' || v.ended) return;
+    if (Date.now() - lastUserTouch < 1500) return;
+    setTimeout(function () { if (bgMode && !userPause && v.paused && !v.ended) { try { v.play(); } catch (x) {} } }, 250);
+  }, true);
   window.__yougoControl = function (cmd) {
+    if (cmd === 'bg-on') { bgMode = true; userPause = false; return; }
+    if (cmd === 'bg-off') { bgMode = false; return; }
     var v = mainVideo(); if (!v) return;
     try {
-      if (cmd === 'pause') v.pause();
-      else if (cmd === 'play') v.play();
-      else if (cmd === 'toggle') { if (v.paused) v.play(); else v.pause(); }
+      if (cmd === 'pause') { userPause = true; v.pause(); }
+      else if (cmd === 'play') { userPause = false; v.play(); }
+      else if (cmd === 'toggle') { if (v.paused) { userPause = false; v.play(); } else { userPause = true; v.pause(); } }
       else if (cmd === 'pip-on') document.documentElement.classList.add('yougo-pip');
       else if (cmd === 'pip-off') document.documentElement.classList.remove('yougo-pip');
     } catch (e) {}
