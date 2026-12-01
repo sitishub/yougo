@@ -477,6 +477,12 @@
      4. Chrome raises 'beforeinstallprompt' only when the app is NOT installed -> the bar gets a real Install button.
      iPhone has no such signal: the hint shows whenever YouGo is opened in Safari instead of the app.
      Closing the bar hides it only for this visit, so whoever comes back still sees it. */
+  // ?i=1 = opened from the install button on sitis.ro
+  var fromSite = /[?&]i=1(&|$)/.test(location.search), waitedForPrompt = false;
+  if (fromSite) {
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {}
+    setTimeout(function () { waitedForPrompt = true; decideBar(); }, 3500);
+  }
   var deferredPrompt = null, barClosed = false, knownInstalled = get('installed', false), relatedAnswer = null;
   function hideBar() { var b = $('#instBar'); if (b) b.remove(); }
   function showBar(html) {
@@ -504,6 +510,12 @@
     }
     if (isIOS()) {
       showBar('<img src="icons/icon-192.png" alt=""><div class="tx"><b>Instalează YouGo</b><span>Apasă <b>Partajare</b> (pătratul cu săgeată) în Safari, apoi <b>Adaugă pe ecranul principal</b></span></div>');
+      return;
+    }
+    // came from the Android button on sitis.ro but the browser gives no install button (Firefox, Samsung, Chrome
+    // still deciding): after a few seconds tell the person where the install command is in the browser menu
+    if (fromSite && waitedForPrompt && /Android/i.test(navigator.userAgent)) {
+      showBar('<img src="icons/icon-192.png" alt=""><div class="tx"><b>Instalează YouGo</b><span>Apasă meniul <b>⋮</b> al browserului, apoi <b>Instalează aplicația</b> sau <b>Adaugă pe ecranul de pornire</b></span></div>');
       return;
     }
     hideBar(); // nothing that can install: better no bar than a button that does nothing

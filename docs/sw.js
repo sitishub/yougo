@@ -1,6 +1,6 @@
 /* YouGo service worker: caches the app shell so it opens instantly; data always comes fresh. */
-var V = 'yougo-v4';
-var SHELL = ['./', 'index.html', 'style.css?v=2', 'app.js?v=4', 'manifest.json', 'icons/icon-180.png', 'icons/icon-192.png'];
+var V = 'yougo-v5';
+var SHELL = ['./', 'index.html', 'style.css?v=2', 'app.js?v=5', 'manifest.json', 'icons/icon-180.png', 'icons/icon-192.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(V).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
 });
