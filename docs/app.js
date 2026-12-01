@@ -119,11 +119,9 @@
   /* ---------------- pages ---------------- */
   function pageHome() {
     setTab('home'); loading();
-    var install = isIOS() && !isStandalone() && !get('hide_install', false)
-      ? '<div class="install"><b>Pune YouGo pe ecranul telefonului:</b><br>apasă butonul <b>Partajare</b> (pătratul cu săgeată în sus) din Safari, apoi <b>Adaugă pe ecranul principal</b>. <button class="btn" id="hideInst" style="margin-top:8px">Am înțeles</button></div>' : '';
+    var install = '';
     api('trending?region=' + encodeURIComponent(settings.region)).then(function (r) {
       view.innerHTML = install + '<h2>În tendințe</h2>' + list(r.data);
-      var h = $('#hideInst'); if (h) h.onclick = function () { set('hide_install', true); h.parentNode.remove(); };
     }).catch(function () {
       return api('popular').then(function (r) { view.innerHTML = install + '<h2>Populare</h2>' + list(r.data); });
     }).catch(function (e) { errorBox(e, pageHome); });
@@ -217,7 +215,7 @@
       '<h2 style="margin:24px 0 0">Linkuri</h2>' +
       '<div class="row"><div class="l">GitHub<small>github.com/sitishub/yougo</small></div><a class="btn" href="https://github.com/sitishub/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.1 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.2 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -265,13 +263,13 @@
 
   function destroyPlayer() {
     if (!P) return;
-    try { clearInterval(P.sync); } catch (e) {}
+    try { clearInterval(P.sync); clearTimeout(P.watch); } catch (e) {}
     try { P.v.pause(); P.v.removeAttribute('src'); P.v.load(); } catch (e) {}
     try { if (P.a) { P.a.pause(); P.a.removeAttribute('src'); P.a.load(); } } catch (e) {}
     P = null;
   }
 
-  function pickFormats(d) {
+  function pickFormats(d, muxedOnly) {
     var q = settings.quality || 720;
     var muxed = (d.formatStreams || []).filter(function (f) { return /mp4/.test(f.type || ''); })
       .sort(function (a, b) { return parseInt(b.qualityLabel || b.resolution || 0) - parseInt(a.qualityLabel || a.resolution || 0); });
@@ -282,6 +280,7 @@
       .sort(function (a, b) { return (parseInt(b.bitrate) || 0) - (parseInt(a.bitrate) || 0); });
     var v = vids.filter(function (f) { return f._h <= q; })[0] || vids[vids.length - 1];
     var a = auds.filter(function (f) { return String(f.itag) === '140'; })[0] || auds[0];
+    if (muxedOnly) return muxed.length ? { video: muxed[0].url, audio: null, label: muxed[0].qualityLabel } : null;
     if (v && a) return { video: v.url, audio: a.url, label: v.qualityLabel };
     if (muxed.length) return { video: muxed[0].url, audio: null, label: muxed[0].qualityLabel };
     return null;
@@ -294,11 +293,16 @@
     return u;
   }
 
-  function pageWatch(id) {
+  /* Playback tries three ways, each one only if the previous did not load in time:
+     0 = direct link (separate picture + sound), 1 = the same through the server,
+     2 = one file with picture and sound together through the server (what iPhone plays most reliably). */
+  function pageWatch(id, stage) {
+    stage = stage || 0;
+    var viaProxy = stage >= 1;
     setTab(''); destroyPlayer(); loading();
-    api('videos/' + encodeURIComponent(id) + '?local=true').then(function (r) {
+    api('videos/' + encodeURIComponent(id) + (viaProxy ? '?local=true' : '')).then(function (r) {
       var d = r.data, base = r.base;
-      var f = pickFormats(d);
+      var f = pickFormats(d, stage === 2) || (stage === 2 ? pickFormats(d) : null);
       addHistory(d);
       view.innerHTML = '<div class="player"><video id="pv" playsinline webkit-playsinline controls preload="auto" poster="https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg"></video>' +
         (f ? '' : '<div class="msg">Clipul nu poate fi redat acum (poate fi cu restricție de vârstă sau live).</div>') + '</div>' +
@@ -318,17 +322,29 @@
         else if (navigator.clipboard) navigator.clipboard.writeText(u).then(function () { toast('Link copiat'); });
       };
       var de = $('#desc'); if (de) de.onclick = function () { de.classList.toggle('open'); };
-      if (f) startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base));
+      if (f) startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base), stage);
       window.scrollTo(0, 0);
     }).catch(function (e) { errorBox(e, function () { pageWatch(id); }); });
   }
 
-  function startPlayer(id, d, vUrl, aUrl) {
+  function startPlayer(id, d, vUrl, aUrl, stage) {
     var v = $('#pv');
     var a = aUrl ? new Audio() : null;
     P = { id: id, v: v, a: a, segs: [], done: {}, hidden: false };
+    var me = P;
     v.src = vUrl;
+    try { v.load(); } catch (e) {} // iPhone ignores preload; this makes it fetch the start of the clip now
     if (a) {
+      // iPhone only lets a sound start from a tap: the first tap anywhere unlocks it
+      var unlock = function () {
+        document.removeEventListener('touchend', unlock, true);
+        document.removeEventListener('click', unlock, true);
+        if (P !== me || !a.paused) return;
+        a.play().then(function () { if (v.paused) a.pause(); }).catch(function () {});
+      };
+      document.addEventListener('touchend', unlock, true);
+      document.addEventListener('click', unlock, true);
+      try { a.load(); } catch (e) {}
       v.muted = true;
       a.src = aUrl; a.preload = 'auto';
       // keep the sound locked to the picture
@@ -350,8 +366,12 @@
       P.sync = setInterval(function () { sbTick(v); }, 500);
     }
     v.addEventListener('timeupdate', function () { sbTick(v); });
-    v.addEventListener('error', function () {
-      if (!P || P.v !== v) return;
+    var failed = function () {
+      if (P !== me || P.failed) return;
+      P.failed = true;
+      clearTimeout(me.watch);
+      // this way did not work: move to the next one
+      if (stage < 2) { pageWatch(id, stage + 1); return; }
       var box = document.createElement('div'); box.className = 'msg';
       box.innerHTML = 'Clipul nu s-a putut încărca de pe acest server.<br><br><button class="btn red">Încearcă alt server</button>';
       box.querySelector('button').onclick = function () {
@@ -359,7 +379,12 @@
         pageWatch(id);
       };
       v.parentNode.appendChild(box);
-    });
+    };
+    v.addEventListener('error', failed);
+    if (a) a.addEventListener('error', failed);
+    // a link that neither fails nor loads (it happens on iPhone) counts as failed after 12 seconds
+    var ready = function () { return v.readyState >= 1 && (!a || a.readyState >= 1); };
+    me.watch = setTimeout(function () { if (P === me && !ready()) failed(); }, 12000);
     // lock screen / control center
     if ('mediaSession' in navigator) {
       try {
@@ -443,8 +468,69 @@
   window.addEventListener('hashchange', route);
   window.addEventListener('unhandledrejection', function (e) { try { e.preventDefault(); } catch (x) {} });
 
+  /* ---------------- install bar ----------------
+     Shown only when YouGo is not installed. Checked on every visit, in this order:
+     1. running inside the installed app -> installed;
+     2. Android Chrome answers getInstalledRelatedApps() (true even if installed from another tab,
+        false again after it was removed) -> we trust it and fix our own note;
+     3. 'appinstalled' seen earlier on this phone -> note kept in storage until step 2 says it is gone;
+     4. Chrome raises 'beforeinstallprompt' only when the app is NOT installed -> the bar gets a real Install button.
+     iPhone has no such signal: the hint shows whenever YouGo is opened in Safari instead of the app.
+     Closing the bar hides it only for this visit, so whoever comes back still sees it. */
+  var deferredPrompt = null, barClosed = false, knownInstalled = get('installed', false), relatedAnswer = null;
+  function hideBar() { var b = $('#instBar'); if (b) b.remove(); }
+  function showBar(html) {
+    hideBar();
+    var b = document.createElement('div'); b.id = 'instBar'; b.className = 'instbar'; b.innerHTML = html +
+      '<button class="x" aria-label="Închide">×</button>';
+    var top = $('header.top'); top.parentNode.insertBefore(b, top.nextSibling);
+    b.querySelector('.x').onclick = function () { barClosed = true; b.remove(); };
+    var go = b.querySelector('#instGo');
+    if (go) go.onclick = function () {
+      if (!deferredPrompt) return;
+      var req = deferredPrompt; deferredPrompt = null; b.remove();
+      req.prompt();
+      req.userChoice.then(function (c) {
+        if (c && c.outcome === 'accepted') { knownInstalled = true; set('installed', true); }
+      }).catch(function () {});
+    };
+  }
+  function decideBar() {
+    if (barClosed || isStandalone() || knownInstalled || relatedAnswer === true) { hideBar(); return; }
+    if (deferredPrompt) {
+      showBar('<img src="icons/icon-192.png" alt=""><div class="tx"><b>Instalează YouGo</b><span>Pe ecranul telefonului, fără reclame</span></div>' +
+        '<button class="btn red" id="instGo">Instalează</button>');
+      return;
+    }
+    if (isIOS()) {
+      showBar('<img src="icons/icon-192.png" alt=""><div class="tx"><b>Instalează YouGo</b><span>Apasă <b>Partajare</b> (pătratul cu săgeată) în Safari, apoi <b>Adaugă pe ecranul principal</b></span></div>');
+      return;
+    }
+    hideBar(); // nothing that can install: better no bar than a button that does nothing
+  }
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); deferredPrompt = e;
+    // Chrome only offers this when YouGo is not on the phone, so an old note is wrong
+    if (knownInstalled && relatedAnswer !== true) { knownInstalled = false; set('installed', false); }
+    decideBar();
+  });
+  window.addEventListener('appinstalled', function () {
+    knownInstalled = true; set('installed', true); deferredPrompt = null; hideBar();
+  });
+  if (navigator.getInstalledRelatedApps) {
+    navigator.getInstalledRelatedApps().then(function (list) {
+      relatedAnswer = !!(list && list.length);
+      if (relatedAnswer) { knownInstalled = true; set('installed', true); }
+      else if (knownInstalled) { knownInstalled = false; set('installed', false); }
+      decideBar();
+    }).catch(function () {});
+  }
+  if (isStandalone()) { knownInstalled = true; set('installed', true); }
+  decideBar();
+
+  // registered right away (not on 'load') so Chrome can offer the install as soon as possible
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+    navigator.serviceWorker.register('sw.js').catch(function () {});
   }
   route();
 })();

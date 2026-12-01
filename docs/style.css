@@ -66,3 +66,11 @@ h2{font-size:17px;margin:16px 14px 10px}
 .chanhead{display:flex;align-items:center;gap:12px;padding:16px 14px}
 .chanhead img{width:56px;height:56px;border-radius:50%}
 .chanhead .n{font-size:18px;font-weight:700}
+.instbar{position:sticky;top:calc(52px + var(--safe-t));z-index:19;display:flex;align-items:center;gap:10px;margin:0;padding:10px 12px;background:linear-gradient(135deg,#2a0008,#1a1a1a);border-bottom:1px solid #401018;font-size:13px;line-height:1.35}
+.instbar img{width:36px;height:36px;border-radius:9px;flex:none}
+.instbar .tx{flex:1;min-width:0}
+.instbar .tx b{color:#fff}
+.instbar .tx>b{display:block;font-size:14px}
+.instbar .tx span{color:var(--mut)}
+.instbar .btn{flex:none;padding:8px 14px}
+.instbar .x{flex:none;background:none;border:0;color:var(--mut);font-size:22px;line-height:1;padding:0 2px;cursor:pointer}
