@@ -215,7 +215,7 @@
       '<h2 style="margin:24px 0 0">Linkuri</h2>' +
       '<div class="row"><div class="l">GitHub<small>github.com/sitishub/yougo</small></div><a class="btn" href="https://github.com/sitishub/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.2 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.3 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -263,7 +263,7 @@
 
   function destroyPlayer() {
     if (!P) return;
-    try { clearInterval(P.sync); clearTimeout(P.watch); } catch (e) {}
+    try { clearInterval(P.sync); clearTimeout(P.watch); if (P.mse) P.mse.dead = true; } catch (e) {}
     try { P.v.pause(); P.v.removeAttribute('src'); P.v.load(); } catch (e) {}
     try { if (P.a) { P.a.pause(); P.a.removeAttribute('src'); P.a.load(); } } catch (e) {}
     P = null;
@@ -281,7 +281,7 @@
     var v = vids.filter(function (f) { return f._h <= q; })[0] || vids[vids.length - 1];
     var a = auds.filter(function (f) { return String(f.itag) === '140'; })[0] || auds[0];
     if (muxedOnly) return muxed.length ? { video: muxed[0].url, audio: null, label: muxed[0].qualityLabel } : null;
-    if (v && a) return { video: v.url, audio: a.url, label: v.qualityLabel };
+    if (v && a) return { video: v.url, audio: a.url, label: v.qualityLabel, vf: v, af: a };
     if (muxed.length) return { video: muxed[0].url, audio: null, label: muxed[0].qualityLabel };
     return null;
   }
@@ -298,6 +298,8 @@
      2 = one file with picture and sound together through the server (what iPhone plays most reliably). */
   function pageWatch(id, stage) {
     stage = stage || 0;
+    // iPhone downloads the pieces itself, and only the server's own links allow that from a web page
+    if (stage === 0 && isIOS() && MSE) stage = 1;
     var viaProxy = stage >= 1;
     setTab(''); destroyPlayer(); loading();
     api('videos/' + encodeURIComponent(id) + (viaProxy ? '?local=true' : '')).then(function (r) {
@@ -322,7 +324,8 @@
         else if (navigator.clipboard) navigator.clipboard.writeText(u).then(function () { toast('Link copiat'); });
       };
       var de = $('#desc'); if (de) de.onclick = function () { de.classList.toggle('open'); };
-      if (f) startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base), stage);
+      if (f && f.vf && useMse(d)) startMse(id, d, f, base, stage);
+      else if (f) startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base), stage);
       window.scrollTo(0, 0);
     }).catch(function (e) { errorBox(e, function () { pageWatch(id); }); });
   }
@@ -421,6 +424,179 @@
     } else {
       v.play().catch(function () {});
     }
+  }
+
+  /* ---------------- iPhone player ----------------
+     iPhone refuses YouTube's files when they are given straight to the player (the server does not say how big
+     the file is), so here the app downloads the clip itself, piece by piece, picture and sound separately,
+     and hands the pieces to the player (MediaSource, the same way YouTube's own site plays). */
+  var MSE = window.ManagedMediaSource || window.MediaSource;
+  function useMse(d) { return isIOS() && !!MSE && !d.liveNow; }
+
+  function parseSidx(buf, indexStart) {
+    var dv = new DataView(buf), o = 0;
+    while (o + 8 <= dv.byteLength) {
+      var size = dv.getUint32(o), type = String.fromCharCode(dv.getUint8(o + 4), dv.getUint8(o + 5), dv.getUint8(o + 6), dv.getUint8(o + 7));
+      if (type === 'sidx') {
+        var ver = dv.getUint8(o + 8), p = o + 12 + 4, scale = dv.getUint32(p); p += 4;
+        var t, first;
+        if (ver === 0) { t = dv.getUint32(p); first = dv.getUint32(p + 4); p += 8; }
+        else { t = dv.getUint32(p) * 4294967296 + dv.getUint32(p + 4); first = dv.getUint32(p + 8) * 4294967296 + dv.getUint32(p + 12); p += 16; }
+        var count = dv.getUint16(p + 2); p += 4;
+        var off = indexStart + size + first, segs = [];
+        for (var i = 0; i < count; i++) {
+          var rsize = dv.getUint32(p) & 0x7fffffff, dur = dv.getUint32(p + 4); p += 12;
+          segs.push({ a: off, b: off + rsize - 1, t0: t / scale, t1: (t + dur) / scale });
+          off += rsize; t += dur;
+        }
+        return segs;
+      }
+      if (size < 8) break;
+      o += size;
+    }
+    return null;
+  }
+
+  function startMse(id, d, f, base, stage) {
+    var v = $('#pv');
+    P = { id: id, v: v, a: null, segs: [], done: {}, hidden: false, mse: { dead: false } };
+    var me = P, st = me.mse;
+    var ms = new MSE();
+    v.disableRemotePlayback = true; // required by iPhone for this kind of player
+    v.src = URL.createObjectURL(ms);
+
+    var failed = function (why) {
+      if (P !== me || me.failed) return;
+      me.failed = true; st.dead = true; clearTimeout(me.watch);
+      if (stage < 1) { pageWatch(id, stage + 1); return; }
+      var box = document.createElement('div'); box.className = 'msg';
+      box.innerHTML = 'Clipul nu s-a putut încărca de pe acest server.<br><br><button class="btn red">Încearcă alt server</button><br><small style="opacity:.5">cod m' + stage + '-' + esc(why || '') + '</small>';
+      box.querySelector('button').onclick = function () {
+        if (serverList && serverList.length > 1) { serverList.push(serverList.shift()); set('servers', serverList); }
+        pageWatch(id);
+      };
+      v.parentNode.appendChild(box);
+    };
+
+    function get(url, a, b, tries) {
+      tries = tries || 0;
+      return fetch(url + (url.indexOf('?') < 0 ? '?' : '&') + 'range=' + a + '-' + b).then(function (r) {
+        if (!r.ok) throw new Error('h' + r.status);
+        return r.arrayBuffer();
+      }).catch(function (e) {
+        if (st.dead) throw e;
+        if (tries < 2) return new Promise(function (ok) { setTimeout(ok, 800); }).then(function () { return get(url, a, b, tries + 1); });
+        throw e;
+      });
+    }
+    function appendTo(sb, buf) {
+      if (sb.updating) return new Promise(function (ok) { sb.addEventListener('updateend', ok, { once: true }); }).then(function () { return appendTo(sb, buf); });
+      return new Promise(function (ok, bad) {
+        var done = function () { sb.removeEventListener('updateend', done); sb.removeEventListener('error', err); ok(); };
+        var err = function () { sb.removeEventListener('updateend', done); sb.removeEventListener('error', err); bad(new Error('append')); };
+        sb.addEventListener('updateend', done); sb.addEventListener('error', err);
+        try { sb.appendBuffer(buf); } catch (e) { sb.removeEventListener('updateend', done); sb.removeEventListener('error', err); bad(e); }
+      });
+    }
+
+    var tracks = [];
+    function track(fmt) {
+      var tr = { url: absolutize(fmt.url, base), type: fmt.type, init: fmt.init, index: fmt.index, segs: null, sb: null, busy: false, ended: false, gen: 0 };
+      tracks.push(tr); return tr;
+    }
+    var tv = track(f.vf), ta = track(f.af);
+
+    function setup(tr) {
+      var ie = parseInt(tr.init.split('-')[1], 10), xs = parseInt(tr.index.split('-')[0], 10), xe = parseInt(tr.index.split('-')[1], 10);
+      return get(tr.url, 0, xe).then(function (buf) {
+        tr.segs = parseSidx(buf.slice(xs), xs);
+        if (!tr.segs || !tr.segs.length) throw new Error('sidx');
+        tr.initBuf = buf.slice(0, ie + 1);
+      });
+    }
+    function bufferedEnd(tr, t) {
+      var b = tr.sb.buffered;
+      for (var i = 0; i < b.length; i++) if (t >= b.start(i) - 0.3 && t <= b.end(i) + 0.3) return b.end(i);
+      return t;
+    }
+    function pump(tr) {
+      if (st.dead || tr.busy || !tr.sb || ms.readyState !== 'open') return;
+      var t = v.currentTime, ahead = bufferedEnd(tr, t);
+      if (ahead - t > 30) return;
+      var seg = null;
+      for (var i = 0; i < tr.segs.length; i++) if (tr.segs[i].t1 > ahead + 0.05) { seg = tr.segs[i]; break; }
+      if (!seg) { tr.ended = true; maybeEnd(); return; }
+      tr.busy = true;
+      var gen = tr.gen;
+      get(tr.url, seg.a, seg.b).then(function (buf) {
+        if (st.dead || gen !== tr.gen) return; // the person jumped elsewhere meanwhile
+        // keep memory low: drop what is far behind
+        if (v.currentTime > 60 && !tr.sb.updating) {
+          return appendTo(tr.sb, buf).then(function () { try { tr.sb.remove(0, v.currentTime - 40); } catch (e) {} });
+        }
+        return appendTo(tr.sb, buf);
+      }).then(function () { if (gen === tr.gen) { tr.busy = false; pump(tr); } }, function (e) {
+        if (gen !== tr.gen) return;
+        tr.busy = false;
+        if (!st.dead && v.readyState < 2) failed(e && e.message);
+      });
+    }
+    function maybeEnd() {
+      if (tracks.every(function (x) { return x.ended; }) && ms.readyState === 'open' && tracks.every(function (x) { return !x.sb.updating; })) {
+        try { ms.endOfStream(); } catch (e) {}
+      }
+    }
+    function pumpAll() { tracks.forEach(pump); }
+
+    ms.addEventListener('sourceopen', function () {
+      if (st.dead) return;
+      try { ms.duration = Number(d.lengthSeconds) || 0; } catch (e) {}
+      Promise.all([setup(tv), setup(ta)]).then(function () {
+        if (st.dead) return;
+        // both channels must exist before anything is added to either of them
+        tracks.forEach(function (x) { x.sb = ms.addSourceBuffer(x.type); });
+        return Promise.all(tracks.map(function (x) { return appendTo(x.sb, x.initBuf); }));
+      }).then(function () {
+        if (st.dead) return;
+        pumpAll();
+        me.sync = setInterval(function () { if (P === me) { pumpAll(); sbTick(v); } }, 700);
+      }).catch(function (e) { failed(e && e.message); });
+    }, { once: true });
+    v.addEventListener('seeking', function () {
+      tracks.forEach(function (x) {
+        x.ended = false;
+        // a jump outside what is already loaded: stop waiting for the old piece and fetch from the new place
+        if (x.sb && bufferedEnd(x, v.currentTime) === v.currentTime) { x.gen++; x.busy = false; }
+      });
+      pumpAll();
+    });
+    v.addEventListener('timeupdate', function () { sbTick(v); });
+    v.addEventListener('error', function () { failed('v' + (v.error ? v.error.code : 0)); });
+
+    if ('mediaSession' in navigator) {
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: d.title, artist: d.author,
+          artwork: [{ src: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
+        });
+        navigator.mediaSession.setActionHandler('play', function () { v.play(); });
+        navigator.mediaSession.setActionHandler('pause', function () { v.pause(); });
+        navigator.mediaSession.setActionHandler('seekbackward', function () { v.currentTime = Math.max(0, v.currentTime - 10); });
+        navigator.mediaSession.setActionHandler('seekforward', function () { v.currentTime += 10; });
+      } catch (e) {}
+    }
+    loadSegments(id);
+
+    var armWatch = function () {
+      clearTimeout(me.watch);
+      me.watch = setTimeout(function () { if (P === me && v.readyState < 2) failed('t' + v.readyState); }, 15000);
+    };
+    var tap = document.createElement('button');
+    tap.className = 'tapplay'; tap.setAttribute('aria-label', 'Pornește');
+    tap.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+    tap.onclick = function () { tap.remove(); armWatch(); v.play().catch(function () {}); };
+    v.parentNode.appendChild(tap);
+    v.addEventListener('play', function () { if (tap.parentNode) { tap.remove(); armWatch(); } });
   }
 
   // When the app goes to background the picture stops but the sound keeps playing;
