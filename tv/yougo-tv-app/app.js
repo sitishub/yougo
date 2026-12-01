@@ -153,6 +153,20 @@
     });
   }
 
+  // AV1 at 1440p60 stutters on these TVs: prefer VP9 (decoded in hardware). Applied once,
+  // so a codec the user picks later in the settings stays.
+  function tuneDefaults() {
+    try {
+      if (localStorage.getItem('yg_tuned') === '1') return;
+      var c = {};
+      try { c = JSON.parse(localStorage.getItem('ytaf-configuration') || '{}') || {}; } catch (e) { c = {}; }
+      c.preferredVideoCodec = 'vp9';
+      localStorage.setItem('ytaf-configuration', JSON.stringify(c));
+      localStorage.setItem('yg_tuned', '1');
+    } catch (e) {}
+  }
+
   registerKeys();
+  tuneDefaults();
   start();
 })();
