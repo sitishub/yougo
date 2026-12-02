@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   if (window.__YOUGO_FILTER__) return;
-  window.__YOUGO_FILTER__ = { version: '1.2.0' };
+  window.__YOUGO_FILTER__ = { version: '1.3.0' };
 
   var native = window.YouGoNative || null;
   function log(m) { try { console.log('[YouGo] ' + m); } catch (e) {} }
@@ -120,7 +120,9 @@
     'ytm-item-section-renderer:has(ytm-promoted-sparkles-web-renderer)',
     '.ytp-ad-module', '.ytp-ad-overlay-container', '.ytp-ad-player-overlay', '.video-ads',
     '#player-ads', '.ytm-promoted-sparkles-web-renderer', 'ytm-paid-content-overlay-renderer',
-    'ytm-upsell-dialog-renderer', '.mealbar-promo-renderer', 'ytm-popup-container:has(ytm-upsell-dialog-renderer)'
+    'ytm-upsell-dialog-renderer', '.mealbar-promo-renderer', 'ytm-popup-container:has(ytm-upsell-dialog-renderer)',
+    // "Open app" button in the top bar (it would hand the clip to the official YouTube app)
+    'ytm-button-renderer:has(> a[href^="intent:"])', 'a[href^="intent:"]'
   ].join(',') + '{display:none!important}';
   function addCss() {
     try {
@@ -280,9 +282,19 @@
     var box = el('div', 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.72);display:flex;align-items:flex-end;justify-content:center;font-family:Roboto,Arial,sans-serif');
     box.id = 'yougo-about-box';
     var card = el('div', 'width:100%;max-width:480px;background:#141414;color:#f1f1f1;border-radius:18px 18px 0 0;padding:22px 18px 26px;box-sizing:border-box');
-    card.appendChild(el('div', 'font-size:20px;font-weight:700', 'YouGo'));
+    card.appendChild(el('div', 'font-size:20px;font-weight:700', 'Setări YouGo'));
     card.appendChild(el('div', 'color:#aaa;font-size:13px;margin-top:4px', 'YouTube fără reclame • versiunea ' + window.__YOUGO_FILTER__.version));
     card.appendChild(el('div', 'margin-top:14px;font-size:14px', 'Creat de Paul Gog și echipa SITIS cu ❤️'));
+    // settings
+    card.appendChild(el('div', 'margin-top:18px;font-size:13px;color:#aaa', 'Setări'));
+    var row = el('label', 'display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;padding:14px;border-radius:12px;background:#272727;font-size:15px');
+    var txt = el('span', '', 'Sari peste reclamele spuse în clip (SponsorBlock)');
+    var sw = document.createElement('input');
+    sw.type = 'checkbox'; sw.checked = sbOn;
+    sw.style.cssText = 'width:22px;height:22px;flex:none;accent-color:#ff0033';
+    sw.addEventListener('change', function () { window.__yougoSetSponsorBlock(sw.checked); toast(sw.checked ? 'SponsorBlock pornit' : 'SponsorBlock oprit'); });
+    row.appendChild(txt); row.appendChild(sw);
+    card.appendChild(row);
     card.appendChild(el('div', 'margin-top:16px;font-size:13px;color:#aaa', 'Susține YouGo'));
     ABOUT_LINKS.forEach(function (l) {
       var a = el('a', 'display:block;margin:10px 0 0;padding:14px;border-radius:12px;text-decoration:none;font-weight:600;font-size:15px;text-align:center;' +
@@ -311,12 +323,29 @@
     b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openAbout(); });
     logo.parentNode.insertBefore(b, logo.nextSibling);
   }
+  // gear on the right of the top bar, where YouTube had its "Open app" button
+  var GEAR = 'M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.48.48 0 0 0 13.92 2h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.72 8.47a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z';
+  function gearButton() {
+    if (document.getElementById('yougo-gear-btn')) return;
+    var bar = document.querySelector('.mobile-topbar-header-content');
+    if (!bar) return;
+    var b = document.createElement('button');
+    b.id = 'yougo-gear-btn'; b.type = 'button'; b.setAttribute('aria-label', 'Setări YouGo');
+    b.style.cssText = 'background:transparent;border:0;padding:8px;margin:0 2px;display:flex;align-items:center;flex:none;cursor:pointer;color:var(--yt-spec-text-primary,#f1f1f1)';
+    var NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '24'); svg.setAttribute('height', '24');
+    path.setAttribute('d', GEAR); path.setAttribute('fill', 'currentColor');
+    svg.appendChild(path); b.appendChild(svg);
+    b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openAbout(); });
+    bar.appendChild(b);
+  }
 
   /* ---------- main loop ---------- */
   setInterval(function () {
     try {
       adGuard();
       aboutButton();
+      gearButton();
       var id = currentId();
       if (id !== sbId) loadSegments(id);
       var v = mainVideo();

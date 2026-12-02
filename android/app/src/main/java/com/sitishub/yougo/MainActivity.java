@@ -456,11 +456,43 @@ public class MainActivity extends Activity {
         });
     }
 
+    /*
+     * Small window: the page keeps a fixed size (full width, 16:9) and is only drawn smaller.
+     * If the page itself shrank to the small window, YouTube would lay it out again and switch the
+     * video quality mid-play, which made the small window stutter and stop with an error.
+     */
+    private int pipW = 0, pipH = 0;
+    private View.OnLayoutChangeListener pipFit = null;
+
+    private void pipLock() {
+        if (web == null || customView != null || pipW <= 0) return;
+        final int w = pipW, h = Math.max(1, Math.round(pipW * 9f / 16f));
+        web.setLayoutParams(new FrameLayout.LayoutParams(w, h));
+        web.setPivotX(0); web.setPivotY(0);
+        pipFit = (v, l, t, r, b, ol, ot, or, ob) -> {
+            int rw = r - l, rh = b - t;
+            if (rw <= 0 || rh <= 0 || web == null) return;
+            float sc = Math.min(rw / (float) w, rh / (float) h);
+            web.setScaleX(sc); web.setScaleY(sc);
+            web.setTranslationX((rw - w * sc) / 2f); web.setTranslationY((rh - h * sc) / 2f);
+        };
+        root.addOnLayoutChangeListener(pipFit);
+        root.requestLayout();
+    }
+
+    private void pipUnlock() {
+        if (pipFit != null) { root.removeOnLayoutChangeListener(pipFit); pipFit = null; }
+        if (web == null) return;
+        web.setScaleX(1); web.setScaleY(1); web.setTranslationX(0); web.setTranslationY(0);
+        web.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
         if (playing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
+                if (web != null) { pipW = web.getWidth(); pipH = web.getHeight(); }
                 control("pip-on");
                 PictureInPictureParams p = new PictureInPictureParams.Builder()
                         .setAspectRatio(new Rational(16, 9)).build();
@@ -472,6 +504,7 @@ public class MainActivity extends Activity {
     @Override
     public void onPictureInPictureModeChanged(boolean inPip, Configuration cfg) {
         super.onPictureInPictureModeChanged(inPip, cfg);
+        try { if (inPip) pipLock(); else pipUnlock(); } catch (Throwable ignored) {}
         control(inPip ? "pip-on" : "pip-off");
         control(inPip ? "bg-on" : "bg-off");
     }
