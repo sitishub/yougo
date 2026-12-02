@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.25 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.26 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -398,8 +398,11 @@
         if (P !== me || !a.paused) return;
         a.play().then(function () { if (v.paused) a.pause(); }).catch(function () {});
       };
-      document.addEventListener('touchend', unlock, true);
-      document.addEventListener('click', unlock, true);
+      // (Android has its own play button for that: this would start and stop the sound under it)
+      if (isIOS()) {
+        document.addEventListener('touchend', unlock, true);
+        document.addEventListener('click', unlock, true);
+      }
       v.muted = true;
       if (!handed) { try { a.load(); } catch (e) {} a.src = aUrl; a.preload = 'auto'; }
       // keep the sound locked to the picture; with the screen off the sound leads and the picture follows later.
@@ -407,8 +410,14 @@
       // the picture catches up by speed (see below).
       var lead = !isIOS();
       var near = function () { return Math.abs(a.currentTime - v.currentTime) < 1; };
-      on('play', function () { if (P && P.a === a) { if (!document.hidden && !(lead && near())) a.currentTime = v.currentTime; a.play().catch(function () {}); } });
-      on('pause', function () { if (P && P.a === a && !document.hidden) a.pause(); });
+      on('play', function () {
+        if (P && P.a === a) {
+          if (!document.hidden && !(lead && near())) a.currentTime = v.currentTime;
+          // Android: the phone wants a tap for the sound: the picture waits with it, the play button shows
+          a.play().catch(function (e) { if (e && e.name === 'NotAllowedError' && lead && P === me && a.paused && !me.waitTap) { me.waitTap = true; v.pause(); if (me.pb) me.pb.wait(); plog('Android a cerut atingere: apasă pornire'); } });
+        }
+      });
+      on('pause', function () { if (P && P.a === a && !document.hidden && (!lead || touchedNow())) a.pause(); });
       on('seeking', function () { if (P && P.a === a && !(lead && near())) a.currentTime = v.currentTime; });
       on('waiting', function () { if (P && P.a === a && !document.hidden && !lead) a.pause(); });
       on('playing', function () { if (P && P.a === a) { if (!document.hidden && !lead) a.currentTime = v.currentTime; a.play().catch(function () {}); } });
@@ -505,7 +514,7 @@
       return a ? (document.hidden ? a.paused : v.paused || a.paused) : v.paused;
     };
     var onPause = function () {
-      if (P !== me || me.userPaused || v.ended || (a && a.ended)) return;
+      if (P !== me || me.userPaused || me.waitTap || v.ended || (a && a.ended)) return;
       if (touchedNow()) { me.userPaused = true; return; } // the person paused it
       retryPlay(me, isOff, function () { if (a && document.hidden) a.play().catch(function () {}); else v.play().catch(function () {}); });
     };
@@ -519,7 +528,7 @@
     });
     if (a) a.addEventListener('pause', onPause, { signal: me.ctl.signal });
     if (a) watchStops(a, me, 'sunet');
-    if (a && !isIOS()) pauseButton(me, a, v);
+    if (a && !isIOS()) me.pb = pauseButton(me, a, v);
     autoNext(me, d);
   }
   // iPhone: the clip starts by itself. If the phone refuses sound without a tap, it starts silent
@@ -573,7 +582,7 @@
     };
     b.onclick = function (e) {
       e.stopPropagation(); lastTouch = Date.now();
-      if (c.paused) { me.userPaused = false; c.play().catch(function () {}); v.play().catch(function () {}); }
+      if (c.paused) { me.userPaused = false; me.waitTap = false; c.play().catch(function () {}); v.play().catch(function () {}); }
       else { me.userPaused = true; c.pause(); v.pause(); }
       show();
     };
@@ -585,6 +594,7 @@
     c.addEventListener('pause', function () { if (P === me) { draw(); b.hidden = false; clearTimeout(hideT); } }, { signal: me.ctl.signal });
     me.ctl.signal.addEventListener('abort', function () { b.remove(); });
     box.appendChild(b);
+    return { wait: function () { draw(); b.hidden = false; clearTimeout(hideT); } };
   }
   var retry3 = {}; // tries of a direct link per clip
   var AUD = null, carry = null; // carry: the next clip whose sound the element already plays
@@ -780,6 +790,7 @@
       if (P !== me || me.failed) return;
       me.failed = true; st.dead = true; clearTimeout(me.watch);
       plog('calea ' + stage + ' n-a mers: ' + (why || ''));
+      if (ae) { plog('trec pe linkul direct'); autoChain = me.auto; pageWatch(id, 3); return; }
       if (stage < 1) { autoChain = me.auto; pageWatch(id, stage + 1); return; }
       var box = document.createElement('div'); box.className = 'msg';
       box.innerHTML = 'Clipul nu s-a putut încărca de pe acest server.<br><br><button class="btn red">Încearcă alt server</button><br><small style="opacity:.5">cod m' + stage + '-' + esc(why || '') + '</small>';
@@ -975,7 +986,7 @@
           pumpAll(); sbTick(v); overSeam();
           // Android, on screen: the picture keeps up with the sound by playing a little faster or slower.
           // It jumps only when it is far off: every jump of the picture makes it stop to load, which looks choppy.
-          if (ae && !document.hidden && !v.paused) {
+          if (ae && !document.hidden && !v.paused && !ae.paused && ae.readyState >= 3) {
             var drift = ae.currentTime - vOff - v.currentTime;
             if (Math.abs(drift) > 3) { v.playbackRate = 1; v.currentTime = ae.currentTime - vOff; }
             else v.playbackRate = Math.abs(drift) < 0.1 ? 1 : Math.max(0.8, Math.min(1.5, 1 + drift * 0.5));
@@ -989,7 +1000,8 @@
       on('seeking', function () { if (touchedNow() && Math.abs(ae.currentTime - vOff - v.currentTime) > 1) ae.currentTime = v.currentTime + vOff; });
       on('play', function () { if (P === me && ae.paused && !document.hidden) ae.play().catch(function () {}); });
       on('pause', function () { if (P === me && !document.hidden && touchedNow()) ae.pause(); });
-      onC('play', function () { if (P === me && !document.hidden) v.play().catch(function () {}); });
+      onC('playing', function () { if (P === me && !document.hidden) v.play().catch(function () {}); });
+      onC('waiting', function () { if (P === me && !document.hidden) v.pause(); });
       onC('pause', function () { if (P === me && !document.hidden) v.pause(); });
       ae.addEventListener('error', function () { failed('a' + (ae.error ? ae.error.code : 0)); }, { signal: me.ctl.signal });
     }
@@ -1067,14 +1079,17 @@
 
     var armWatch = function () {
       clearTimeout(me.watch);
-      me.watch = setTimeout(function () { if (P === me && c.readyState < 2) failed('t' + c.readyState); }, 15000);
+      me.watch = setTimeout(function () { if (P === me && c.readyState < 2) failed('t' + c.readyState); }, ae ? 10000 : 15000);
     };
     // the 'not loading' clock starts only when the clip really starts: if the phone does not let it start
     // by itself, it waits for the play button instead of being marked as broken
-    onC('play', armWatch); iosAutoPlay(c);
-    if (ae) v.play().catch(function () {});
+    onC('play', armWatch);
     watchStops(c, me, ae ? 'sunet' : 'player');
-    if (ae) pauseButton(me, ae, v);
+    if (ae) {
+      // Android: the sound starts first; if the phone wants a tap for it, the play button waits for that tap
+      var pb = pauseButton(me, ae, v);
+      ae.play().catch(function (e) { if (!e || e.name !== 'NotAllowedError' || P !== me) return; plog('Android a cerut atingere: apasă pornire'); if (pb) pb.wait(); });
+    } else iosAutoPlay(c);
     autoNext(me, d);
   }
 
