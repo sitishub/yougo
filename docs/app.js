@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.9 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.10 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -454,21 +454,9 @@
       } catch (e) {}
     }
     loadSegments(id);
-    if (isIOS() && !v._started) {
-      // iPhone: our own big play button, so picture and sound both start from the same tap
-      var tap = document.createElement('button');
-      tap.className = 'tapplay'; tap.setAttribute('aria-label', 'Pornește');
-      tap.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
-      tap.onclick = function () {
-        tap.remove(); armWatch();
-        v.play().catch(function () {});
-        if (a) a.play().catch(function () {});
-      };
-      v.parentNode.appendChild(tap);
-      on('play', function () { if (tap.parentNode) { tap.remove(); armWatch(); } });
-    } else {
-      if (isIOS()) armWatch();
-      v.play().catch(function () {});
+    {
+      if (isIOS()) { armWatch(); iosAutoPlay(v); }
+      else v.play().catch(function () {});
       // screen off: the picture does not start, so the sound starts by itself
       if (a && document.hidden && !handed) {
         a.currentTime = 0;
@@ -489,6 +477,20 @@
     on('pause', onPause);
     if (a) a.addEventListener('pause', onPause, { signal: me.ctl.signal });
     autoNext(me, d);
+  }
+  // iPhone: the clip starts by itself. If the phone refuses sound without a tap, it starts silent
+  // and the sound comes on with the first touch anywhere in the app.
+  function iosAutoPlay(v) {
+    v.play().catch(function (e) {
+      plog('iPhone a cerut atingere: pornește fără sunet');
+      v.muted = true;
+      v.play().catch(function () {});
+      var un = function () {
+        document.removeEventListener('touchend', un, true); document.removeEventListener('click', un, true);
+        v.muted = false; if (v.paused) v.play().catch(function () {});
+      };
+      document.addEventListener('touchend', un, true); document.addEventListener('click', un, true);
+    });
   }
   var AUD = null, carry = null; // carry: the next clip whose sound the element already plays
   // a short record of what happened while playing, shown in Settings (to find out what a phone does with the screen off)
@@ -845,15 +847,7 @@
       clearTimeout(me.watch);
       me.watch = setTimeout(function () { if (P === me && v.readyState < 2) failed('t' + v.readyState); }, 15000);
     };
-    if (v._started) { armWatch(); v.play().catch(function () {}); }  // next clip of an already started visit
-    else {
-      var tap = document.createElement('button');
-      tap.className = 'tapplay'; tap.setAttribute('aria-label', 'Pornește');
-      tap.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
-      tap.onclick = function () { tap.remove(); armWatch(); v.play().catch(function () {}); };
-      v.parentNode.appendChild(tap);
-      on('play', function () { if (tap.parentNode) { tap.remove(); armWatch(); } });
-    }
+    armWatch(); iosAutoPlay(v);
     autoNext(me, d);
   }
 
