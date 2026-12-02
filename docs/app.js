@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.11 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.12 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -323,9 +323,15 @@
     (pre && Date.now() - pre.t < 10 * 60e3 ? Promise.resolve(pre.r) : api(path)).then(function (r) {
       var d = r.data, base = r.base;
       var f = pickFormats(d, stage === 2) || (stage === 2 ? pickFormats(d) : null);
-      addHistory(d);
+      var locked = isLocked(f);
+      if (locked) {
+        f = null; plog('blocat de server: ' + id);
+        // started by itself: go on with the next clip that works
+        if (autoChain) { autoChain = false; findNext(d).then(function (x) { if (location.hash.indexOf(id) >= 0) { autoChain = true; location.hash = '#/watch?v=' + x.id; } }); }
+      }
+      addHistory(d); PLAYED.push(id); PLAYED = PLAYED.slice(-20);
       view.innerHTML = '<div class="player"><div id="pvslot"></div>' +
-        (f ? '' : '<div class="msg">Clipul nu poate fi redat acum (poate fi cu restricție de vârstă sau live).</div>') + '</div>' +
+        (f ? '' : '<div class="msg">' + (locked ? 'Clipul ăsta nu poate fi redat în YouGo: serverul îl dă doar după o verificare pe care aplicația n-o poate trece.' : 'Clipul nu poate fi redat acum (poate fi cu restricție de vârstă sau live).') + '</div>') + '</div>' +
         infoHtml(d, f) + '<h2>Următoarele</h2><div class="rel">' + (d.recommendedVideos || []).map(card).join('') + '</div>';
       $('#pvslot').replaceWith(videoEl('https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg'));
       bindInfo(id, d);
@@ -482,6 +488,7 @@
       });
     });
     if (a) a.addEventListener('pause', onPause, { signal: me.ctl.signal });
+    if (a) watchStops(a, me, 'sunet');
     autoNext(me, d);
   }
   // iPhone: the clip starts by itself. If the phone refuses sound without a tap, it starts silent
@@ -547,15 +554,49 @@
      When a clip ends, the first clip under "Următoarele" starts by itself. Its details are fetched
      ~40 s before the end, so the switch is quick even with the screen locked. */
   var ahead = {};
+  var PLAYED = []; // clips played since the app was opened, so the chain does not go round in a circle
+  // notes in the playback record why the sound stopped, when the screen is off
+  function watchStops(m, me, what) {
+    ['waiting', 'stalled', 'pause', 'error', 'emptied'].forEach(function (t) {
+      m.addEventListener(t, function () {
+        if (P === me && document.hidden) plog(what + ': ' + t + ' la ' + Math.round(m.currentTime) + 's' + (m.error ? ' (eroare ' + m.error.code + ')' : '') + ' încărcat ' + m.readyState);
+      }, { signal: me.ctl.signal });
+    });
+  }
+  // Some clips come from the server only behind an anti-robot check page (its 'sabr' links): a phone app cannot
+  // pass it, so such a clip cannot be played and is left out of the chain
+  function isLocked(f) {
+    return !!f && [f.video, f.audio].some(function (u) { return u && /sabr/.test(u); });
+  }
+  // the next clip that can really be played: tries the clips under "Următoarele" in order (at most 5)
+  function findNext(d) {
+    if (d._find) return d._find;
+    var seen = {}; PLAYED.forEach(function (x) { seen[x] = 1; });
+    var list = (d.recommendedVideos || []).filter(function (x) { return x.videoId && !x.liveNow && x.lengthSeconds > 0; });
+    var order = list.filter(function (x) { return !seen[x.videoId]; }).concat(list.filter(function (x) { return seen[x.videoId]; })).slice(0, 5);
+    var i = 0;
+    function tryOne() {
+      if (i >= order.length) return Promise.reject(new Error('niciun clip următor nu merge'));
+      var id = order[i++].videoId, path = 'videos/' + encodeURIComponent(id) + (isIOS() && MSE ? '?local=true' : '');
+      var pre = ahead[path];
+      return (pre && Date.now() - pre.t < 10 * 60e3 ? Promise.resolve(pre.r) : api(path)).then(function (r) {
+        ahead[path] = { r: r, t: Date.now() };
+        if (isLocked(pickFormats(r.data))) { plog('sărit (blocat de server): ' + id); return tryOne(); }
+        return { id: id, r: r };
+      }, function () { return tryOne(); });
+    }
+    d._find = tryOne();
+    d._find.catch(function () { d._find = null; });
+    return d._find;
+  }
   function nextOf(d) {
-    var seen = {}; get('history', []).slice(0, 30).forEach(function (h) { seen[h.videoId] = 1; });
+    var seen = {}; PLAYED.forEach(function (x) { seen[x] = 1; });
     var list = (d.recommendedVideos || []).filter(function (x) { return x.videoId && !x.liveNow && x.lengthSeconds > 0; });
     return (list.filter(function (x) { return !seen[x.videoId]; })[0] || list[0] || {}).videoId;
   }
   function autoNext(me, d) {
     var v = me.v, next = nextOf(d), asked = false;
     if (!next) return;
-    var path = 'videos/' + encodeURIComponent(next) + (isIOS() && MSE ? '?local=true' : '');
     // with the screen off on Android the picture stands still and only the sound plays,
     // so the end of the clip is watched on whichever of the two is moving
     var els = me.a ? [v, me.a] : [v];
@@ -563,8 +604,8 @@
       m.addEventListener('timeupdate', function () {
         if (asked || P !== me || !m.duration || m.duration - m.currentTime > 40) return;
         asked = true;
-        api(path).then(function (r) {
-          ahead[path] = { r: r, t: Date.now() };
+        findNext(d).then(function (x) {
+          var r = x.r; next = x.id; me.next = next;
           // Android: the next clip's sound link is kept, so at the end the same element switches to it at once
           var f2 = me.a && pickFormats(r.data);
           if (f2 && f2.audio) { me.prep = { id: next, url: absolutize(f2.audio, r.base) }; plog('următorul e pregătit'); }
@@ -724,6 +765,7 @@
       }).then(function () { if (gen === tr.gen) { tr.busy = false; pump(tr); } }, function (e) {
         if (gen !== tr.gen) return;
         tr.busy = false;
+        if (document.hidden) plog('bucata n-a venit: ' + (e && (e.name + ' ' + e.message)));
         if (!st.dead && v.readyState < 2) failed(e && e.message);
       });
     }
@@ -753,8 +795,9 @@
     function prepNext() {
       if (nx || chainBusy || prepFailed || !me.next || st.dead) return;
       chainBusy = true;
-      var nid = me.next, path = 'videos/' + encodeURIComponent(nid) + '?local=true', pre = ahead[path];
-      (pre && Date.now() - pre.t < 10 * 60e3 ? Promise.resolve(pre.r) : api(path)).then(function (r) {
+      var nid = me.next;
+      findNext(cur.d).then(function (x) {
+        var r = x.r; nid = x.id; me.next = nid;
         var f2 = pickFormats(r.data);
         if (!f2 || !f2.vf || !f2.af || r.data.liveNow) throw new Error('fmt');
         var t2 = [f2.vf, f2.af].map(function (x) { return { url: absolutize(x.url, r.base), type: x.type, init: x.init, index: x.index }; });
@@ -787,7 +830,7 @@
       cur = { id: n.id, d: n.d, off: n.off };
       me.id = n.id; me.segs = []; me.done = {}; me.chained = true; me.wentNext = false;
       me.next = nextOf(n.d);
-      addHistory(n.d);
+      addHistory(n.d); PLAYED.push(n.id); PLAYED = PLAYED.slice(-20);
       try { history.replaceState(null, '', location.pathname + location.search + '#/watch?v=' + n.id); } catch (e) {}
       if ('mediaSession' in navigator) {
         try {
@@ -879,6 +922,7 @@
       me.watch = setTimeout(function () { if (P === me && v.readyState < 2) failed('t' + v.readyState); }, 15000);
     };
     armWatch(); iosAutoPlay(v);
+    watchStops(v, me, 'player');
     autoNext(me, d);
   }
 
