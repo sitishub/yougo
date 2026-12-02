@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.16 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.17 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -887,8 +887,13 @@
         me.sync = setInterval(function () {
           if (P !== me) return;
           pumpAll(); sbTick(v); overSeam();
-          // Android, on screen: the picture keeps up with the sound
-          if (ae && !document.hidden && !v.paused && Math.abs(v.currentTime - ae.currentTime) > 0.5) v.currentTime = ae.currentTime;
+          // Android, on screen: the picture keeps up with the sound by playing a little faster or slower.
+          // It jumps only when it is far off: every jump of the picture makes it stop to load, which looks choppy.
+          if (ae && !document.hidden && !v.paused) {
+            var drift = ae.currentTime - v.currentTime;
+            if (Math.abs(drift) > 3) { v.playbackRate = 1; v.currentTime = ae.currentTime; }
+            else v.playbackRate = Math.abs(drift) < 0.1 ? 1 : Math.max(0.8, Math.min(1.5, 1 + drift * 0.5));
+          }
         }, 700);
       }).catch(function (e) { failed(e && e.message); });
     })();
