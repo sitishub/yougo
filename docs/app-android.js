@@ -215,7 +215,7 @@
       '<h2 style="margin:24px 0 0">Linkuri</h2>' +
       '<div class="row"><div class="l">GitHub<small>github.com/sitishub/yougo</small></div><a class="btn" href="https://github.com/sitishub/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.28 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.29 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -384,7 +384,12 @@
       P.sync = setInterval(function () {
         if (!P || P.a !== a) return;
         if (document.hidden) return; // in background only the sound keeps going
-        if (!v.paused && Math.abs(a.currentTime - v.currentTime) > 0.35) a.currentTime = v.currentTime;
+        if (!v.paused && !v.ended) {
+          // the picture plays but the sound was stopped (a notification, a refused start): start the sound again
+          if (a.paused && !a.ended && !me.userPaused) { a.currentTime = v.currentTime; a.play().catch(function () {}); }
+          // move the sound only once it can play; moving it while it still loads keeps it silent forever
+          else if (!a.seeking && a.readyState >= 3 && Math.abs(a.currentTime - v.currentTime) > 0.35) a.currentTime = v.currentTime;
+        }
         sbTick(v);
       }, 500);
     } else {
@@ -462,12 +467,47 @@
     var onPause = function () {
       if (P !== me || me.userPaused || v.ended || (a && a.ended)) return;
       if (touchedNow()) { me.userPaused = true; return; } // the person paused it
-      retryPlay(me, isOff, function () { if (a && document.hidden) a.play().catch(function () {}); else v.play().catch(function () {}); });
+      retryPlay(me, isOff, function () {
+        if (a && (document.hidden || !v.paused)) { if (!document.hidden) a.currentTime = v.currentTime; a.play().catch(function () {}); }
+        else v.play().catch(function () {});
+      });
     };
     on('play', function () { me.userPaused = false; });
     on('pause', onPause);
     if (a) a.addEventListener('pause', onPause, { signal: me.ctl.signal });
+    if (!isIOS()) pauseButton(me, a || v, v);
     autoNext(me, d);
+  }
+  /* Android: the phone shows no pause button on the picture,
+     so the app shows its own: a tap on the picture shows it for 3 seconds, while paused it stays. */
+  var PLAY_SVG = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+  var PAUSE_SVG = '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+  function pauseButton(me, c, v) {
+    var box = v.parentNode;
+    if (!box || isIOS()) return;
+    var b = document.createElement('button');
+    b.className = 'pp'; b.hidden = true; b.setAttribute('aria-label', 'Pauză / pornire');
+    var hideT = 0;
+    var draw = function () { b.innerHTML = c.paused ? PLAY_SVG : PAUSE_SVG; };
+    var show = function () {
+      draw(); b.hidden = false; clearTimeout(hideT);
+      hideT = setTimeout(function () { if (!c.paused) b.hidden = true; }, 3000);
+    };
+    b.onclick = function (e) {
+      e.stopPropagation(); lastTouch = Date.now();
+      if (c.paused) { me.userPaused = false; c.play().catch(function () {}); v.play().catch(function () {}); }
+      else { me.userPaused = true; c.pause(); v.pause(); }
+      show();
+    };
+    // the phone's own controls take the click on the picture, so the touch itself is listened to
+    ['pointerup', 'click'].forEach(function (t) {
+      box.addEventListener(t, function (e) { if (e.target !== b && !b.contains(e.target) && P === me) show(); }, { signal: me.ctl.signal, capture: true });
+    });
+    c.addEventListener('play', function () { draw(); }, { signal: me.ctl.signal });
+    c.addEventListener('pause', function () { if (P === me) { draw(); b.hidden = false; clearTimeout(hideT); } }, { signal: me.ctl.signal });
+    me.ctl.signal.addEventListener('abort', function () { b.remove(); });
+    box.appendChild(b);
+    return { wait: function () { draw(); b.hidden = false; clearTimeout(hideT); } };
   }
   var AUD = null;
   // A pause the person did not ask for (a notification sound, a short system sound) is undone:
