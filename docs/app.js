@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.20 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.21 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -302,18 +302,6 @@
     return null;
   }
 
-  // The phone starts the picture small (quick to load) and moves to the chosen quality once it plays, like YouTube.
-  // Same codec as the big one (H.264 / avc1). Returns null when there is nothing smaller.
-  function lowVideo(d, hi) {
-    if (!hi || !hi.url) return null;
-    var hh = parseInt(hi.qualityLabel || hi.resolution || '0');
-    var vids = (d.adaptiveFormats || []).filter(function (f) { return /^video\/mp4/.test(f.type || '') && /avc1/.test(f.type || '') && f.url && f.init && f.index; })
-      .map(function (f) { return { f: f, h: parseInt(f.qualityLabel || f.resolution || '0') }; })
-      .filter(function (x) { return x.h && x.h < hh; }).sort(function (a, b) { return a.h - b.h; });
-    var low = vids.filter(function (x) { return x.h <= 360; }).pop() || vids[0];
-    return low ? low.f : null;
-  }
-
   function absolutize(u, base) {
     if (!u) return u;
     if (u.indexOf('//') === 0) return 'https:' + u;
@@ -350,11 +338,7 @@
       $('#pvslot').replaceWith(videoEl('https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg'));
       bindInfo(id, d);
       if (f && f.vf && useMse(d) && stage !== 3) startMse(id, d, f, base, stage);
-      else if (f) {
-        var lo = f.audio && !isIOS() && lowVideo(d, f.vf);
-        if (lo) startPlayer(id, d, absolutize(lo.url, base), absolutize(f.audio, base), stage, absolutize(f.video, base));
-        else startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base), stage);
-      }
+      else if (f) startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base), stage);
       window.scrollTo(0, 0);
     }).catch(function (e) { errorBox(e, function () { pageWatch(id); }); });
   }
@@ -387,7 +371,7 @@
     bindInfo(id, d);
   }
 
-  function startPlayer(id, d, vUrl, aUrl, stage, hiUrl) {
+  function startPlayer(id, d, vUrl, aUrl, stage) {
     var v = $('#pv');
     // one sound element for the whole visit; when a clip ended it already went on with this clip's sound
     var a = aUrl ? (AUD || (AUD = new Audio())) : null;
@@ -419,7 +403,7 @@
       var lead = !isIOS();
       var near = function () { return Math.abs(a.currentTime - v.currentTime) < 1; };
       on('play', function () { if (P && P.a === a) { if (!document.hidden && !(lead && near())) a.currentTime = v.currentTime; a.play().catch(function () {}); } });
-      on('pause', function () { if (P && P.a === a && !document.hidden && !me.switching) a.pause(); });
+      on('pause', function () { if (P && P.a === a && !document.hidden) a.pause(); });
       on('seeking', function () { if (P && P.a === a && !(lead && near())) a.currentTime = v.currentTime; });
       on('waiting', function () { if (P && P.a === a && !document.hidden && !lead) a.pause(); });
       on('playing', function () { if (P && P.a === a) { if (!document.hidden && !lead) a.currentTime = v.currentTime; a.play().catch(function () {}); } });
@@ -442,24 +426,6 @@
       P.sync = setInterval(function () { sbTick(v); }, 500);
     }
     on('timeupdate', function () { sbTick(v); });
-    // the small picture plays: switch to the chosen quality; the sound goes on, the picture finds its place
-    if (hiUrl && a) {
-      on('playing', function () {
-        if (me.up || document.hidden) return;
-        me.up = true;
-        setTimeout(function () {
-          if (P !== me) return;
-          me.switching = true;
-          v.addEventListener('loadedmetadata', function () {
-            if (P !== me) return;
-            try { v.currentTime = a.currentTime; } catch (e) {}
-            v.play().catch(function () {}).then(function () { me.switching = false; });
-            plog('imagine: calitate mare');
-          }, { once: true, signal: me.ctl.signal });
-          v.src = hiUrl;
-        }, 2500);
-      });
-    }
     var failed = function () {
       if (P !== me || P.failed) return;
       P.failed = true;
@@ -778,9 +744,7 @@
       var tr = { url: absolutize(fmt.url, base), type: fmt.type, init: fmt.init, index: fmt.index, segs: null, sb: null, busy: false, ended: false, gen: 0 };
       tracks.push(tr); return tr;
     }
-    // the picture starts small and moves up once it plays (see upgrade below)
-    var lo = lowVideo(d, f.vf);
-    var tv = track(lo || f.vf), ta = track(f.af);
+    var tv = track(f.vf), ta = track(f.af);
     tv.ms = ms; ta.ms = msA || ms;
 
     function setup(tr) {
@@ -804,7 +768,7 @@
       var seg = null;
       for (var i = 0; i < tr.segs.length; i++) if (tr.segs[i].t1 > ahead + 0.05) { seg = tr.segs[i]; break; }
       var bEnd = seg && seg.b;
-      if (seg && ae && ahead - t > 2) { // the very first piece comes alone, so the clip starts sooner
+      if (seg && ae) {
         for (var j = i + 1; j < tr.segs.length && j - i < 8 && tr.segs[j].a === bEnd + 1 && bEnd - seg.a < 1500000; j++) bEnd = tr.segs[j].b;
       }
       if (!seg) {
@@ -839,35 +803,6 @@
       });
     }
     function pumpAll() { tracks.forEach(pump); }
-    // the chosen quality replaces the small picture from a couple of seconds ahead, so it shows almost at once
-    function upgrade() {
-      if (!lo || me.upgraded || st.dead || !tv.sb || cur.off || (nx && nx.used[0])) return;
-      me.upgraded = true;
-      var h = { url: absolutize(f.vf.url, base), type: f.vf.type, init: f.vf.init, index: f.vf.index };
-      setup(h).then(function () {
-        if (st.dead || P !== me || cur.off || (nx && nx.used[0])) return;
-        var s0 = null;
-        for (var i = 0; i < h.segs.length; i++) if (h.segs[i].t0 >= c.currentTime + 2) { s0 = h.segs[i]; break; }
-        if (!s0) return;
-        // the first big piece is downloaded before anything is replaced, so the picture never waits for it
-        return get(h.url, s0.a, s0.b).then(function (buf) {
-          if (st.dead || P !== me || cur.off || (nx && nx.used[0])) return;
-          if (c.currentTime > s0.t0 - 0.5) { me.upgraded = false; return; } // too late for this piece: try again
-          tv.gen++; tv.busy = true;
-          return idle(tv.sb).then(function () {
-            try { tv.sb.remove(s0.t0, Math.max(s0.t0 + 1, tv.ms.duration || 1e6)); } catch (e) {}
-            return idle(tv.sb);
-          }).then(function () {
-            if (h.type !== tv.type && tv.sb.changeType) tv.sb.changeType(h.type);
-            return appendTo(tv.sb, h.initBuf);
-          }).then(function () { return appendTo(tv.sb, buf); }).then(function () {
-            tv.url = h.url; tv.type = h.type; tv.segs = h.segs; tv.ended = false; tv.busy = false;
-            plog('imagine: calitate mare');
-            pump(tv);
-          });
-        });
-      }).catch(function (e) { tv.busy = false; plog('calitatea mare n-a mers: ' + (e && e.message)); pump(tv); });
-    }
 
     /* When a clip ends the iPhone (screen off) puts the app to sleep before the next clip can load.
        So the next clip is fetched a couple of minutes early and joined to the end of this one, in the
@@ -962,7 +897,6 @@
         me.sync = setInterval(function () {
           if (P !== me) return;
           pumpAll(); sbTick(v); overSeam();
-          if (lo && !me.upgraded && !document.hidden && !c.paused && c.currentTime > 1) upgrade();
           // Android, on screen: the picture keeps up with the sound by playing a little faster or slower.
           // It jumps only when it is far off: every jump of the picture makes it stop to load, which looks choppy.
           if (ae && !document.hidden && !v.paused) {
