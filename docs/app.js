@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.26 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.27 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -984,25 +984,47 @@
         me.sync = setInterval(function () {
           if (P !== me) return;
           pumpAll(); sbTick(v); overSeam();
-          // Android, on screen: the picture keeps up with the sound by playing a little faster or slower.
-          // It jumps only when it is far off: every jump of the picture makes it stop to load, which looks choppy.
-          if (ae && !document.hidden && !v.paused && !ae.paused && ae.readyState >= 3) {
-            var drift = ae.currentTime - vOff - v.currentTime;
-            if (Math.abs(drift) > 3) { v.playbackRate = 1; v.currentTime = ae.currentTime - vOff; }
-            else v.playbackRate = Math.abs(drift) < 0.1 ? 1 : Math.max(0.8, Math.min(1.5, 1 + drift * 0.5));
+          // Android, on screen: the picture leads (as in the plain player) and the sound keeps up with it,
+          // by a touch faster or slower; it jumps only when it is a second or more off
+          if (ae) {
+            if (document.hidden || !picOk()) { if (ae.playbackRate !== 1) ae.playbackRate = 1; }
+            else if (!v.paused && !ae.paused && v.readyState >= 3) {
+              var drift = (ae.currentTime - vOff) - v.currentTime;
+              if (Math.abs(drift) > 1) { ae.playbackRate = 1; ae.currentTime = v.currentTime + vOff; }
+              else ae.playbackRate = Math.abs(drift) < 0.05 ? 1 : Math.max(0.95, Math.min(1.05, 1 - drift * 0.5));
+            }
           }
         }, 700);
       }).catch(function (e) { failed(e && e.message); });
     })();
+    // Android: with the screen on the picture leads, as in the plain player: the phone's own buttons
+    // (play, pause, time bar, sound) work on the picture and the sound follows. With the screen off only
+    // the sound plays and leads; back on screen the picture is put where the sound is.
+    // picOk: the picture shows the clip that is heard (after a join it is loaded again first)
+    var picLoaded = true, pb = null, followAt = 0;
+    // the sound is paused because the picture stopped: that pause must not stop the picture back
+    var follow = function () { followAt = Date.now(); ae.pause(); };
+    var following = function () { return Date.now() - followAt < 400; };
+    function picOk() { return vStream || (picLoaded && vId === cur.id); }
+    var tapWait = function () { if (P === me && !me.waitTap) { me.waitTap = true; v.pause(); if (pb) pb.wait(); plog('Android a cerut atingere: apasă pornire'); } };
+    var soundOn = function () {
+      if (P !== me || document.hidden) return;
+      if (picOk() && Math.abs(ae.currentTime - vOff - v.currentTime) > 1) { try { ae.currentTime = v.currentTime + vOff; } catch (e) {} }
+      if (ae.paused) ae.play().catch(function (e) { if (e && e.name === 'NotAllowedError') tapWait(); });
+    };
     if (ae) {
-      // Android: the player's buttons work on the sound; the picture plays only on screen
-      // only the person's own move of the time bar moves the sound (the app's own moves of the picture must not)
-      on('seeking', function () { if (touchedNow() && Math.abs(ae.currentTime - vOff - v.currentTime) > 1) ae.currentTime = v.currentTime + vOff; });
-      on('play', function () { if (P === me && ae.paused && !document.hidden) ae.play().catch(function () {}); });
-      on('pause', function () { if (P === me && !document.hidden && touchedNow()) ae.pause(); });
-      onC('playing', function () { if (P === me && !document.hidden) v.play().catch(function () {}); });
-      onC('waiting', function () { if (P === me && !document.hidden) v.pause(); });
-      onC('pause', function () { if (P === me && !document.hidden) v.pause(); });
+      on('seeking', function () { if (P === me && !document.hidden && picOk() && Math.abs(ae.currentTime - vOff - v.currentTime) > 0.5) ae.currentTime = v.currentTime + vOff; });
+      on('play', function () { if (picOk()) soundOn(); });
+      on('playing', function () { if (picOk()) soundOn(); });
+      // the picture stops (the person's pause, or it waits for its next piece): the sound waits with it;
+      // not when its clip simply ended (the sound goes on into the next one) and not with the screen off
+      on('pause', function () { if (P === me && !document.hidden && picOk() && !v.ended && !ae.paused) follow(); });
+      on('waiting', function () { if (P === me && !document.hidden && picOk() && !ae.paused) follow(); });
+      // the sound is stopped or started by the phone (a notification, a call): the picture does the same
+      onC('pause', function () { if (P === me && !document.hidden && !v.paused && !following()) v.pause(); });
+      onC('playing', function () { if (P === me && !document.hidden && v.paused && !me.userPaused && !me.waitTap && picOk()) v.play().catch(function () {}); });
+      // the phone's sound button is on the picture, which has no sound of its own: it works on the sound
+      on('volumechange', function () { if (!v.muted) { ae.muted = false; ae.volume = v.volume; v.muted = true; } });
       ae.addEventListener('error', function () { failed('a' + (ae.error ? ae.error.code : 0)); }, { signal: me.ctl.signal });
     }
     onC('seeking', function () {
@@ -1033,6 +1055,7 @@
     onC('pause', function () {
       pauseAt = Date.now();
       if (c.ended || userPaused) return;
+      if (ae && following()) { if (touchedNow()) { userPaused = true; me.userPaused = true; } return; } // it follows the picture
       if (document.hidden) { setTimeout(resume, 250); retryPlay(me, function () { return c.paused && !c.ended && !userPaused; }, resume); }
       else if (touchedNow()) { visiblePauseAt = Date.now(); userPaused = true; me.userPaused = true; } // the person's own pause
       else retryPlay(me, function () { return c.paused && !c.ended && !userPaused; }, resume); // a notification
@@ -1040,7 +1063,7 @@
     function showPic() {
       if (vStream || document.hidden || vId === cur.id || P !== me) return;
       var want = cur;
-      vId = want.id;
+      vId = want.id; picLoaded = false; // the old picture is still in place until the new one loads
       api('videos/' + encodeURIComponent(want.id)).then(function (r) {
         var f3 = pickFormats(r.data);
         if (P !== me || cur !== want || !f3 || isLocked(f3)) return;
@@ -1048,10 +1071,11 @@
         v.addEventListener('loadedmetadata', function () {
           if (P !== me) return;
           try { v.currentTime = Math.max(0, ae.currentTime - vOff); } catch (e) {}
-          if (!ae.paused) v.play().catch(function () {});
+          picLoaded = true;
+          if (!me.userPaused && !me.waitTap) { v.play().catch(function () {}); if (ae.paused) soundOn(); }
         }, { once: true, signal: me.ctl.signal });
         v.src = absolutize(f3.video, r.base);
-      }).catch(function () { vId = null; });
+      }).catch(function () { vId = null; picLoaded = true; });
     }
     me.showPic = showPic;
     var onVis = function () {
@@ -1086,9 +1110,10 @@
     onC('play', armWatch);
     watchStops(c, me, ae ? 'sunet' : 'player');
     if (ae) {
-      // Android: the sound starts first; if the phone wants a tap for it, the play button waits for that tap
-      var pb = pauseButton(me, ae, v);
-      ae.play().catch(function (e) { if (!e || e.name !== 'NotAllowedError' || P !== me) return; plog('Android a cerut atingere: apasă pornire'); if (pb) pb.wait(); });
+      // Android: picture and sound start together; if the phone wants a tap for the sound, the play button waits
+      pb = pauseButton(me, ae, v);
+      v.play().catch(function () {});
+      ae.play().catch(function (e) { if (e && e.name === 'NotAllowedError') tapWait(); });
     } else iosAutoPlay(c);
     autoNext(me, d);
   }
