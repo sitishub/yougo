@@ -5,10 +5,61 @@
 (function () {
   'use strict';
   if (window.__YOUGO_FILTER__) return;
-  window.__YOUGO_FILTER__ = { version: '1.3.0' };
+  window.__YOUGO_FILTER__ = { version: '1.4.2' };
 
   var native = window.YouGoNative || null;
   function log(m) { try { console.log('[YouGo] ' + m); } catch (e) {} }
+
+  /* ---------- 0. Settings (kept in the app, shown under the gear in the top bar) ---------- */
+  var CFG_DEF = {
+    codec: 'h264', quality: 'auto', speed: 1,
+    sb: true, sbCats: ['sponsor', 'selfpromo', 'interaction', 'music_offtopic'],
+    hideShorts: false, hideWatched: false, start: 'home'
+  };
+  var cfg = {};
+  (function () {
+    var saved = {};
+    try { saved = JSON.parse(localStorage.getItem('yougo_cfg') || '{}') || {}; } catch (e) {}
+    for (var k in CFG_DEF) cfg[k] = Object.prototype.hasOwnProperty.call(saved, k) ? saved[k] : CFG_DEF[k];
+    try { if (!saved.hasOwnProperty('sb') && localStorage.getItem('yougo_sb') === '0') cfg.sb = false; } catch (e) {}
+  })();
+  function saveCfg() { try { localStorage.setItem('yougo_cfg', JSON.stringify(cfg)); } catch (e) {} }
+
+  /* ---------- 0b. Video codec: H.264 plays smoothly on every phone (hardware decoding);
+     VP9 / AV1 are refused so YouTube sends H.264 ---------- */
+  function codecRefused(t) {
+    t = String(t || '').toLowerCase();
+    if (t.indexOf('video/') !== 0 || cfg.codec === 'auto') return false;
+    if (/av01|av1/.test(t)) return true;
+    return cfg.codec === 'h264' && /vp0?9|vp8|vp09/.test(t);
+  }
+  try {
+    ['MediaSource', 'ManagedMediaSource', 'WebKitMediaSource'].forEach(function (n) {
+      var M = window[n];
+      if (!M || !M.isTypeSupported) return;
+      var orig = M.isTypeSupported.bind(M);
+      M.isTypeSupported = function (t) { return codecRefused(t) ? false : orig(t); };
+    });
+    var origCan = HTMLMediaElement.prototype.canPlayType;
+    HTMLMediaElement.prototype.canPlayType = function (t) { return codecRefused(t) ? '' : origCan.call(this, t); };
+    if (navigator.mediaCapabilities && navigator.mediaCapabilities.decodingInfo) {
+      var origInfo = navigator.mediaCapabilities.decodingInfo.bind(navigator.mediaCapabilities);
+      navigator.mediaCapabilities.decodingInfo = function (c) {
+        if (c && c.video && codecRefused(c.video.contentType)) return Promise.resolve({ supported: false, smooth: false, powerEfficient: false });
+        return origInfo(c);
+      };
+    }
+  } catch (e) {}
+
+  /* ---------- 0c. Start page ---------- */
+  try {
+    if (location.pathname === '/' && !sessionStorage.getItem('yougo_started')) {
+      sessionStorage.setItem('yougo_started', '1');
+      if (cfg.start === 'subs') location.replace('/feed/subscriptions');
+      else if (cfg.start === 'history') location.replace('/feed/history');
+    }
+    sessionStorage.setItem('yougo_started', '1');
+  } catch (e) {}
 
   /* ---------- 1. Strip ads from YouTube data before the page sees it ---------- */
   var AD_KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams',
@@ -35,6 +86,19 @@
       }
     }
     return false;
+  }
+
+  // YouTube pauses the clip in the small window / with the screen off unless the clip is marked
+  // "backgroundable" (normally only for Premium). Every clip is marked so.
+  function allowBackground(o) {
+    try {
+      if (o && typeof o === 'object' && o.playabilityStatus && typeof o.playabilityStatus === 'object') {
+        o.playabilityStatus.backgroundability = { backgroundabilityRenderer: { backgroundable: true } };
+      }
+      if (o && o.playerResponse) allowBackground(o.playerResponse);
+      if (Array.isArray(o)) for (var i = 0; i < o.length; i++) if (o[i] && o[i].playerResponse) allowBackground(o[i].playerResponse);
+    } catch (e) {}
+    return o;
   }
 
   function strip(o, depth) {
@@ -65,6 +129,7 @@
     JSON.parse = function (text) {
       var r = origParse.apply(this, arguments);
       try { if (typeof text === 'string' && AD_RE.test(text)) strip(r, 0); } catch (e) {}
+      try { if (typeof text === 'string' && text.indexOf('playabilityStatus') !== -1) allowBackground(r); } catch (e) {}
       return r;
     };
   } catch (e) {}
@@ -76,7 +141,7 @@
       var origJson = RP.json;
       RP.json = function () {
         return origJson.apply(this, arguments).then(function (r) {
-          try { strip(r, 0); } catch (e) {}
+          try { strip(r, 0); allowBackground(r); } catch (e) {}
           return r;
         });
       };
@@ -103,9 +168,9 @@
       Object.defineProperty(window, name, {
         configurable: true,
         get: function () { return val; },
-        set: function (x) { val = strip(x, 0); }
+        set: function (x) { val = allowBackground(strip(x, 0)); }
       });
-      if (val) strip(val, 0);
+      if (val) allowBackground(strip(val, 0));
     } catch (e) {}
   });
 
@@ -123,13 +188,24 @@
     'ytm-upsell-dialog-renderer', '.mealbar-promo-renderer', 'ytm-popup-container:has(ytm-upsell-dialog-renderer)',
     // "Open app" button in the top bar (it would hand the clip to the official YouTube app)
     'ytm-button-renderer:has(> a[href^="intent:"])', 'a[href^="intent:"]'
-  ].join(',') + '{display:none!important}';
+  ].join(',') + '{display:none!important}' +
+    // "Hide Shorts" setting
+    ['ytm-reel-shelf-renderer', 'ytm-shorts-lockup-view-model', 'grid-shelf-view-model:has(ytm-shorts-lockup-view-model)',
+     'ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model)', 'ytm-rich-section-renderer:has(ytm-reel-shelf-renderer)',
+     'ytm-pivot-bar-item-renderer:has(.pivot-shorts)', 'ytm-video-with-context-renderer:has(a[href*="/shorts/"])',
+     'ytm-rich-item-renderer:has(a[href*="/shorts/"])'
+    ].map(function (x) { return 'html.yougo-noshorts ' + x; }).join(',') + '{display:none!important}' +
+    '.yougo-watched{display:none!important}';
+  function applyClasses() {
+    try { document.documentElement.classList.toggle('yougo-noshorts', !!cfg.hideShorts); } catch (e) {}
+  }
+  applyClasses();
   function addCss() {
     try {
       if (document.getElementById('yougo-css')) return;
       var s = document.createElement('style');
       s.id = 'yougo-css';
-      s.textContent = CSS + '.yougo-pip video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;background:#000!important;object-fit:contain!important}' +
+      s.textContent = CSS + 'html.yougo-pip,html.yougo-pip body{background:#000!important}html.yougo-pip body *{visibility:hidden!important}html.yougo-pip video{visibility:visible!important}' + '.yougo-pip video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;background:#000!important;object-fit:contain!important}' +
         '#yougo-toast{position:fixed;left:50%;bottom:72px;transform:translateX(-50%);background:rgba(20,20,20,.92);color:#fff;font:14px sans-serif;padding:10px 16px;border-radius:20px;z-index:2147483647;pointer-events:none;transition:opacity .3s}';
       (document.head || document.documentElement).appendChild(s);
     } catch (e) {}
@@ -164,8 +240,7 @@
   }
 
   /* ---------- 4. SponsorBlock (skip sponsored parts inside videos) ---------- */
-  var sbOn = true;
-  try { sbOn = localStorage.getItem('yougo_sb') !== '0'; } catch (e) {}
+  var sbOn = !!cfg.sb;
   var sbId = null, sbSegs = [], sbDone = {};
   function currentId() {
     try {
@@ -177,11 +252,11 @@
     sbId = id; sbSegs = []; sbDone = {};
     if (!sbOn || !id) return;
     var url = 'https://sponsor.ajay.app/api/skipSegments?videoID=' + id +
-      '&categories=' + encodeURIComponent('["sponsor","selfpromo","interaction","intro","outro"]');
+      '&categories=' + encodeURIComponent(JSON.stringify(cfg.sbCats.length ? cfg.sbCats : ['sponsor']));
     try {
       fetch(url).then(function (r) { return r.ok ? r.json() : []; }).then(function (d) {
         if (sbId !== id || !Array.isArray(d)) return;
-        sbSegs = d.filter(function (s) { return s && s.segment && s.actionType !== 'full' && (s.category === 'sponsor' || s.category === 'selfpromo' || s.category === 'interaction'); })
+        sbSegs = d.filter(function (s) { return s && s.segment && s.actionType !== 'full' && cfg.sbCats.indexOf(s.category) !== -1; })
                   .map(function (s) { return [s.segment[0], s.segment[1], s.UUID]; });
       }).catch(function () {});
     } catch (e) {}
@@ -260,8 +335,7 @@
     } catch (e) {}
   };
   window.__yougoSetSponsorBlock = function (on) {
-    sbOn = !!on;
-    try { localStorage.setItem('yougo_sb', on ? '1' : '0'); } catch (e) {}
+    sbOn = !!on; cfg.sb = sbOn; saveCfg();
     if (on) loadSegments(currentId()); else sbSegs = [];
   };
 
@@ -277,25 +351,85 @@
     if (text) e.textContent = text;
     return e;
   }
+  var SB_CATS = [
+    ['sponsor', 'Sponsorizări'], ['selfpromo', 'Autopromovare'], ['interaction', 'Cereri de abonare și like'],
+    ['intro', 'Intro'], ['outro', 'Final (outro)'], ['preview', 'Rezumat / previzualizare'],
+    ['music_offtopic', 'Porțiuni fără muzică (la clipuri muzicale)'], ['filler', 'Abateri de la subiect']];
+  var ROW = 'display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;padding:12px 14px;border-radius:12px;background:#272727;font-size:15px';
+  function section(card, title) { card.appendChild(el('div', 'margin-top:18px;font-size:13px;color:#aaa;text-transform:uppercase;letter-spacing:.04em', title)); }
+  function switchRow(card, label, on, change) {
+    var row = el('label', ROW);
+    var sw = document.createElement('input');
+    sw.type = 'checkbox'; sw.checked = !!on;
+    sw.style.cssText = 'width:22px;height:22px;flex:none;accent-color:#ff0033';
+    sw.addEventListener('change', function () { change(sw.checked); });
+    row.appendChild(el('span', '', label)); row.appendChild(sw);
+    card.appendChild(row);
+    return sw;
+  }
+  function selectRow(card, label, value, options, change) {
+    var row = el('label', ROW);
+    var sel = document.createElement('select');
+    sel.style.cssText = 'flex:none;max-width:52%;background:#3a3a3a;color:#f1f1f1;border:0;border-radius:8px;padding:8px;font-size:14px';
+    options.forEach(function (o) {
+      var op = document.createElement('option');
+      op.value = String(o[0]); op.textContent = o[1];
+      if (String(o[0]) === String(value)) op.selected = true;
+      sel.appendChild(op);
+    });
+    sel.addEventListener('change', function () { change(sel.value); });
+    row.appendChild(el('span', '', label)); row.appendChild(sel);
+    card.appendChild(row);
+  }
   function openAbout() {
     if (document.getElementById('yougo-about-box')) return;
     var box = el('div', 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.72);display:flex;align-items:flex-end;justify-content:center;font-family:Roboto,Arial,sans-serif');
     box.id = 'yougo-about-box';
-    var card = el('div', 'width:100%;max-width:480px;background:#141414;color:#f1f1f1;border-radius:18px 18px 0 0;padding:22px 18px 26px;box-sizing:border-box');
+    var card = el('div', 'width:100%;max-width:480px;max-height:88vh;overflow-y:auto;background:#141414;color:#f1f1f1;border-radius:18px 18px 0 0;padding:22px 18px 26px;box-sizing:border-box');
     card.appendChild(el('div', 'font-size:20px;font-weight:700', 'Setări YouGo'));
     card.appendChild(el('div', 'color:#aaa;font-size:13px;margin-top:4px', 'YouTube fără reclame • versiunea ' + window.__YOUGO_FILTER__.version));
-    card.appendChild(el('div', 'margin-top:14px;font-size:14px', 'Creat de Paul Gog și echipa SITIS cu ❤️'));
-    // settings
-    card.appendChild(el('div', 'margin-top:18px;font-size:13px;color:#aaa', 'Setări'));
-    var row = el('label', 'display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;padding:14px;border-radius:12px;background:#272727;font-size:15px');
-    var txt = el('span', '', 'Sari peste reclamele spuse în clip (SponsorBlock)');
-    var sw = document.createElement('input');
-    sw.type = 'checkbox'; sw.checked = sbOn;
-    sw.style.cssText = 'width:22px;height:22px;flex:none;accent-color:#ff0033';
-    sw.addEventListener('change', function () { window.__yougoSetSponsorBlock(sw.checked); toast(sw.checked ? 'SponsorBlock pornit' : 'SponsorBlock oprit'); });
-    row.appendChild(txt); row.appendChild(sw);
-    card.appendChild(row);
-    card.appendChild(el('div', 'margin-top:16px;font-size:13px;color:#aaa', 'Susține YouGo'));
+
+    section(card, 'Redare');
+    selectRow(card, 'Codec video', cfg.codec, [['h264', 'H.264 (cel mai fluid)'], ['vp9', 'VP9'], ['auto', 'Automat (YouTube alege)']],
+      function (v) { cfg.codec = v; saveCfg(); toast('Se aplică de la următorul clip'); });
+    selectRow(card, 'Calitate video', cfg.quality, [['auto', 'Automat'], ['hd1080', '1080p'], ['hd720', '720p'], ['large', '480p'], ['medium', '360p'], ['small', '240p']],
+      function (v) { cfg.quality = v; saveCfg(); qualityId = null; toast('Calitate: ' + (v === 'auto' ? 'automat' : v.replace('hd', '') + (v.indexOf('hd') === 0 ? 'p' : ''))); });
+    selectRow(card, 'Viteză de redare', cfg.speed, [[0.75, '0,75×'], [1, 'Normală'], [1.25, '1,25×'], [1.5, '1,5×'], [1.75, '1,75×'], [2, '2×']],
+      function (v) { cfg.speed = parseFloat(v); saveCfg(); var vv = mainVideo(); if (vv) vv.playbackRate = cfg.speed; });
+    if (native && native.setPip) {
+      var pipOn = true;
+      try { pipOn = native.getPip(); } catch (e) {}
+      switchRow(card, 'Fereastră mică când ieși din aplicație', pipOn, function (on) { try { native.setPip(on); } catch (e) {} });
+    }
+
+    section(card, 'SponsorBlock');
+    var cats = [];
+    switchRow(card, 'Sari peste porțiunile de mai jos', cfg.sb, function (on) {
+      window.__yougoSetSponsorBlock(on);
+      cats.forEach(function (c) { c.disabled = !on; });
+      toast(on ? 'SponsorBlock pornit' : 'SponsorBlock oprit');
+    });
+    SB_CATS.forEach(function (c) {
+      var sw = switchRow(card, c[1], cfg.sbCats.indexOf(c[0]) !== -1, function (on) {
+        cfg.sbCats = cfg.sbCats.filter(function (x) { return x !== c[0]; });
+        if (on) cfg.sbCats.push(c[0]);
+        saveCfg(); loadSegments(currentId());
+      });
+      sw.disabled = !cfg.sb;
+      cats.push(sw);
+    });
+
+    section(card, 'Interfață');
+    switchRow(card, 'Ascunde Shorts', cfg.hideShorts, function (on) { cfg.hideShorts = on; saveCfg(); applyClasses(); });
+    switchRow(card, 'Ascunde clipurile văzute', cfg.hideWatched, function (on) {
+      cfg.hideWatched = on; saveCfg();
+      if (!on) document.querySelectorAll('.yougo-watched').forEach(function (x) { x.classList.remove('yougo-watched'); });
+    });
+    selectRow(card, 'Pagina de pornire', cfg.start, [['home', 'Acasă'], ['subs', 'Abonamente'], ['history', 'Istoric']],
+      function (v) { cfg.start = v; saveCfg(); });
+
+    section(card, 'Despre');
+    card.appendChild(el('div', 'margin-top:10px;font-size:14px', 'Creat de Paul Gog și echipa SITIS cu ❤️'));
     ABOUT_LINKS.forEach(function (l) {
       var a = el('a', 'display:block;margin:10px 0 0;padding:14px;border-radius:12px;text-decoration:none;font-weight:600;font-size:15px;text-align:center;' +
         (l[2] ? 'background:#ff0033;color:#fff' : 'background:#272727;color:#f1f1f1'), l[0]);
@@ -309,6 +443,41 @@
     box.appendChild(card);
     box.addEventListener('click', function (e) { if (e.target === box) box.remove(); });
     document.body.appendChild(box);
+  }
+
+  /* ---------- quality, speed, watched videos ---------- */
+  var qualityId = null, qualityTries = 0, speedId = null;
+  function applyPlayback(id, v) {
+    if (!id || !v || v.readyState < 1) return;
+    if (speedId !== id) { speedId = id; if (cfg.speed !== 1) v.playbackRate = cfg.speed; }
+    if (cfg.quality === 'auto') return;
+    if (qualityId !== id) { qualityId = id; qualityTries = 0; }
+    var mp = document.getElementById('movie_player');
+    if (!mp || !mp.setPlaybackQualityRange || qualityTries > 25) return;
+    try {
+      var levels = mp.getAvailableQualityLevels ? mp.getAvailableQualityLevels() : [];
+      var want = cfg.quality;
+      // the clip may not have the chosen quality: take the best one below it
+      var order = ['highres', 'hd2880', 'hd2160', 'hd1440', 'hd1080', 'hd720', 'large', 'medium', 'small', 'tiny'];
+      if (levels.length && levels.indexOf(want) === -1) {
+        for (var i = order.indexOf(want) + 1; i < order.length; i++) { if (levels.indexOf(order[i]) !== -1) { want = order[i]; break; } }
+      }
+      if (mp.getPlaybackQuality && mp.getPlaybackQuality() === want) { qualityTries = 99; return; }
+      qualityTries++;
+      mp.setPlaybackQualityRange(want, want);
+      if (mp.setPlaybackQuality) mp.setPlaybackQuality(want);
+    } catch (e) {}
+  }
+  function hideWatched() {
+    if (!cfg.hideWatched || /\/feed\/history/.test(location.pathname)) return;
+    try {
+      document.querySelectorAll('[class*="resume-playback-progress"], ytm-thumbnail-overlay-resume-playback-renderer > div, .ytThumbnailOverlayProgressBarHostWatchedProgressBarSegment').forEach(function (bar) {
+        var w = parseFloat(bar.style.width || '0');
+        if (w < 85) return;
+        var item = bar.closest('ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-media-item, ytm-video-card-renderer');
+        if (item) item.classList.add('yougo-watched');
+      });
+    } catch (e) {}
   }
   function aboutButton() {
     if (document.getElementById('yougo-about-btn')) return;
@@ -350,6 +519,9 @@
       if (id !== sbId) loadSegments(id);
       var v = mainVideo();
       sbTick(v);
+      applyPlayback(id, v);
+      applyClasses(); // YouTube rewrites the page's classes
+      hideWatched();
       report();
     } catch (e) {}
   }, 400);

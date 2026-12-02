@@ -269,6 +269,7 @@ public class MainActivity extends Activity {
                 web.setVisibility(View.GONE);
                 setFullscreenUi(true);
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                watchTurnUpright();
             }
 
             @Override
@@ -284,8 +285,45 @@ public class MainActivity extends Activity {
         });
     }
 
+    /* Full screen is left when the phone, once held sideways, is turned upright again (as in the YouTube app).
+       Holding it upright from the start does not count: the person has not turned it yet. */
+    private android.view.OrientationEventListener turnWatch;
+    private boolean sawSideways = false;
+
+    private void watchTurnUpright() {
+        sawSideways = false;
+        try {
+            if (turnWatch == null) {
+                turnWatch = new android.view.OrientationEventListener(this) {
+                    @Override
+                    public void onOrientationChanged(int deg) {
+                        if (deg < 0 || customView == null) return;
+                        if ((deg > 60 && deg < 120) || (deg > 240 && deg < 300)) sawSideways = true;
+                        else if (sawSideways && (deg < 25 || deg > 335) && !isInPip()) ui.post(() -> exitFullscreen());
+                    }
+                };
+            }
+            if (turnWatch.canDetectOrientation()) turnWatch.enable();
+        } catch (Throwable ignored) {}
+    }
+
+    private boolean isInPip() {
+        try { return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode(); } catch (Throwable t) { return false; }
+    }
+
+    // The full-screen video view takes the Back key for itself, which left the app stuck in full screen
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        if (customView != null && e.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK) {
+            if (e.getAction() == android.view.KeyEvent.ACTION_UP) exitFullscreen();
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
     private void exitFullscreen() {
         if (customView == null) return;
+        try { if (turnWatch != null) turnWatch.disable(); } catch (Throwable ignored) {}
         try { root.removeView(customView); } catch (Throwable ignored) {}
         customView = null;
         try { if (customCallback != null) customCallback.onCustomViewHidden(); } catch (Throwable ignored) {}
@@ -376,18 +414,23 @@ public class MainActivity extends Activity {
     /* ---------- filter: bundled copy + automatic update from GitHub ---------- */
 
     private String loadFilter() {
+        String bundled = "";
+        try { bundled = readAll(getAssets().open("yougo.js")); } catch (Throwable ignored) {}
         try {
             File f = new File(getFilesDir(), "yougo.js");
             if (f.exists() && f.length() > 1000) {
                 String s = readAll(new java.io.FileInputStream(f));
-                if (s.contains(FILTER_MARKER)) return s;
+                // the downloaded filter wins unless the app itself came with a newer one
+                if (s.contains(FILTER_MARKER) && filterVersion(s) >= filterVersion(bundled)) return s;
             }
         } catch (Throwable ignored) {}
-        try {
-            return readAll(getAssets().open("yougo.js"));
-        } catch (Throwable t) {
-            return "";
-        }
+        return bundled;
+    }
+
+    private static long filterVersion(String js) {
+        Matcher m = Pattern.compile("version:\\s*'(\\d+)\\.(\\d+)\\.(\\d+)'").matcher(js == null ? "" : js);
+        if (!m.find()) return 0;
+        return Long.parseLong(m.group(1)) * 1000000L + Long.parseLong(m.group(2)) * 1000L + Long.parseLong(m.group(3));
     }
 
     private void updateFilterInBackground() {
@@ -431,9 +474,19 @@ public class MainActivity extends Activity {
 
     class Bridge {
         @JavascriptInterface
+        public void setPip(boolean on) {
+            try { getSharedPreferences("yougo", MODE_PRIVATE).edit().putBoolean("pip", on).apply(); } catch (Throwable ignored) {}
+            refreshPip();
+        }
+
+        @JavascriptInterface
+        public boolean getPip() { return pipAllowed(); }
+
+        @JavascriptInterface
         public void onPlayState(boolean isPlaying, String t) {
             playing = isPlaying;
             if (t != null && !t.isEmpty()) title = t;
+            refreshPip();
             ui.post(() -> {
                 try {
                     if (PlaybackService.running) {
@@ -456,55 +509,36 @@ public class MainActivity extends Activity {
         });
     }
 
-    /*
-     * Small window: the page keeps a fixed size (full width, 16:9) and is only drawn smaller.
-     * If the page itself shrank to the small window, YouTube would lay it out again and switch the
-     * video quality mid-play, which made the small window stutter and stop with an error.
-     */
-    private int pipW = 0, pipH = 0;
-    private View.OnLayoutChangeListener pipFit = null;
-
-    private void pipLock() {
-        if (web == null || customView != null || pipW <= 0) return;
-        final int w = pipW, h = Math.max(1, Math.round(pipW * 9f / 16f));
-        web.setLayoutParams(new FrameLayout.LayoutParams(w, h));
-        web.setPivotX(0); web.setPivotY(0);
-        pipFit = (v, l, t, r, b, ol, ot, or, ob) -> {
-            int rw = r - l, rh = b - t;
-            if (rw <= 0 || rh <= 0 || web == null) return;
-            float sc = Math.min(rw / (float) w, rh / (float) h);
-            web.setScaleX(sc); web.setScaleY(sc);
-            web.setTranslationX((rw - w * sc) / 2f); web.setTranslationY((rh - h * sc) / 2f);
-        };
-        root.addOnLayoutChangeListener(pipFit);
-        root.requestLayout();
+    /* Small window (picture in picture). The page is told only once the small window is really there,
+       otherwise a failed start would leave the clip stretched over the whole app with no controls. */
+    boolean pipAllowed() {
+        try { return getSharedPreferences("yougo", MODE_PRIVATE).getBoolean("pip", true); } catch (Throwable t) { return true; }
     }
 
-    private void pipUnlock() {
-        if (pipFit != null) { root.removeOnLayoutChangeListener(pipFit); pipFit = null; }
-        if (web == null) return;
-        web.setScaleX(1); web.setScaleY(1); web.setTranslationX(0); web.setTranslationY(0);
-        web.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    PictureInPictureParams pipParams() {
+        PictureInPictureParams.Builder b = new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9));
+        // Android 12+: the phone itself moves the playing clip to the small window when you go home
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(playing && pipAllowed()).setSeamlessResizeEnabled(false);
+        return b.build();
+    }
+
+    void refreshPip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        ui.post(() -> { try { setPictureInPictureParams(pipParams()); } catch (Throwable ignored) {} });
     }
 
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (playing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                if (web != null) { pipW = web.getWidth(); pipH = web.getHeight(); }
-                control("pip-on");
-                PictureInPictureParams p = new PictureInPictureParams.Builder()
-                        .setAspectRatio(new Rational(16, 9)).build();
-                enterPictureInPictureMode(p);
-            } catch (Throwable ignored) {}
+        // Android 8-11 only; from 12 on the small window starts by itself (setAutoEnterEnabled)
+        if (playing && pipAllowed() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && Build.VERSION.SDK_INT < 31) {
+            try { enterPictureInPictureMode(pipParams()); } catch (Throwable ignored) {}
         }
     }
 
     @Override
     public void onPictureInPictureModeChanged(boolean inPip, Configuration cfg) {
         super.onPictureInPictureModeChanged(inPip, cfg);
-        try { if (inPip) pipLock(); else pipUnlock(); } catch (Throwable ignored) {}
         control(inPip ? "pip-on" : "pip-off");
         control(inPip ? "bg-on" : "bg-off");
     }
@@ -535,6 +569,7 @@ public class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         try { if (web != null) web.onResume(); } catch (Throwable ignored) {}
+        try { if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode()) control("pip-off"); } catch (Throwable ignored) {}
     }
 
     @Override
