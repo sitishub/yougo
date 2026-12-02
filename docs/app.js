@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.23 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.24 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -564,7 +564,8 @@
     PLOG.unshift(('0' + n.getHours()).slice(-2) + ':' + ('0' + n.getMinutes()).slice(-2) + ':' + ('0' + n.getSeconds()).slice(-2) + (document.hidden ? ' · ecran stins · ' : ' · ') + t);
     PLOG = PLOG.slice(0, 40); set('plog', PLOG);
   }
-  document.addEventListener('visibilitychange', function () { plog(document.hidden ? 'ecranul s-a stins' : 'ecranul s-a aprins'); });
+  var lastVis = 0;
+  document.addEventListener('visibilitychange', function () { lastVis = Date.now(); plog(document.hidden ? 'ecranul s-a stins' : 'ecranul s-a aprins'); });
   // A pause the person did not ask for (a notification sound, a short system sound) is undone:
   // the person's own pauses come from a touch in the app or from the lock screen / notification controls.
   var lastTouch = 0;
@@ -575,7 +576,8 @@
   // headphones taken off / Bluetooth turned off: that pause stays (otherwise the music would come out of the speaker)
   var lastDevice = 0;
   try { navigator.mediaDevices.addEventListener('devicechange', function () { lastDevice = Date.now(); }); } catch (e) {}
-  function deviceChanged() { return Date.now() - lastDevice < 5000; }
+  // the phone also reports a change of sound device when the screen turns off or on: that one does not count
+  function deviceChanged() { return Date.now() - lastDevice < 5000 && Math.abs(lastDevice - lastVis) > 3000; }
   function retryPlay(me, isOff, play) {
     if (deviceChanged()) { me.userPaused = true; plog('căștile s-au schimbat: rămâne pe pauză'); return; }
     [700, 1500, 3000, 5000, 8000, 12000].forEach(function (ms) {
@@ -977,7 +979,7 @@
     // (from the app or the lock screen controls), start it again right away.
     var userPaused = false, lastPlay = 0, visiblePauseAt = 0, hiddenAt = 0;
     var resume = function () {
-      if (P !== me || userPaused || !c.paused || c.ended) return;
+      if (P !== me || userPaused || me.userPaused || !c.paused || c.ended) return;
       // paused while the app was still on screen, well before the lock: that was the person
       if (visiblePauseAt && hiddenAt - visiblePauseAt > 1500) return;
       if (pauseAt - lastPlay > 3000) return; // it was not playing just before: leave it alone
