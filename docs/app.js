@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.22 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.23 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -330,7 +330,7 @@
       var f = pickFormats(d, stage === 2) || (stage === 2 ? pickFormats(d) : null);
       var locked = stage !== 3 && isLocked(f);
       // Android: a clip the server locks for the stream still plays from its direct link in the plain player
-      if (locked && !isIOS()) { plog('blocat pe flux, merge direct: ' + id); autoChain = false; pageWatch(id, 3); return; }
+      if (locked && !isIOS()) { plog('blocat pe flux, merge direct: ' + id); pageWatch(id, 3); return; }
       if (locked) {
         f = null; plog('blocat de server: ' + id);
         // started by itself: go on with the next clip that works
@@ -387,7 +387,7 @@
     var me = P;
     var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
     me.auto = autoChain; autoChain = false;
-    on('playing', function () { clearTimeout(me.watch); }); // it really plays: the 'stuck' check is over
+    on('playing', function () { clearTimeout(me.watch); if (stage === 3) retry3[id] = 0; }); // it really plays: the 'stuck' check is over
     v.src = vUrl;
     try { v.load(); } catch (e) {} // iPhone ignores preload; this makes it fetch the start of the clip now
     if (a) {
@@ -438,6 +438,19 @@
       // this way did not work: move to the next one
       plog('calea ' + stage + ' n-a mers');
       if (stage < 2) { autoChain = me.auto; pageWatch(id, stage + 1); return; }
+      // direct link of a clip the server locks for the stream: that server sometimes does not answer (503),
+      // so it is tried again twice with fresh links, then the chain goes on / a clear message is shown
+      if (stage === 3) {
+        retry3[id] = (retry3[id] || 0) + 1;
+        if (retry3[id] <= 2) { plog('linkul direct n-a mers, încerc din nou'); setTimeout(function () { if (P === me) { autoChain = me.auto; pageWatch(id, 3); } }, 2500 * retry3[id]); return; }
+        retry3[id] = 0;
+        var bx = document.createElement('div'); bx.className = 'msg';
+        bx.innerHTML = 'Serverul nu dă clipul ăsta acum. Încearcă peste câteva minute.<br><br><button class="btn red">Încearcă din nou</button>';
+        bx.querySelector('button').onclick = function () { pageWatch(id); };
+        v.parentNode.appendChild(bx);
+        skipIfAuto(me);
+        return;
+      }
       var box = document.createElement('div'); box.className = 'msg';
       var code = 'cod ' + stage + '-' + (v.error ? v.error.code : 0) + (a && a.error ? a.error.code : 0) + '-' + v.readyState + v.networkState;
       box.innerHTML = 'Clipul nu s-a putut încărca de pe acest server.<br><br><button class="btn red">Încearcă alt server</button><br><small style="opacity:.5">' + code + '</small>';
@@ -542,6 +555,7 @@
       if (len > 0 && ms.setPositionState) ms.setPositionState({ duration: len, playbackRate: (media && media.playbackRate) || 1, position: Math.max(0, Math.min(len, pos)) });
     } catch (e) {}
   }
+  var retry3 = {}; // tries of a direct link per clip
   var AUD = null, carry = null; // carry: the next clip whose sound the element already plays
   // a short record of what happened while playing, shown in Settings (to find out what a phone does with the screen off)
   var PLOG = get('plog', []);
