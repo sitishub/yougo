@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.14 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.15 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -317,7 +317,7 @@
     // iPhone downloads the pieces itself, and only the server's own links allow that from a web page
     if (stage === 0 && onePlayer()) stage = 1;
     var viaProxy = stage >= 1;
-    setTab(''); destroyPlayer(); loading();
+    setTab(''); destroyPlayer(); hideMini(); loading();
     var path = 'videos/' + encodeURIComponent(id) + (viaProxy ? '?local=true' : '');
     var pre = ahead[path]; delete ahead[path];
     (pre && Date.now() - pre.t < 10 * 60e3 ? Promise.resolve(pre.r) : api(path)).then(function (r) {
@@ -376,7 +376,7 @@
     var handed = !!(a && carry && carry.id === id && carry.url === aUrl);
     carry = null;
     plog('pornește ' + id + ' (calea ' + stage + (handed ? ', sunetul merge deja' : '') + ')');
-    P = { id: id, v: v, a: a, segs: [], done: {}, hidden: false, ctl: new AbortController() };
+    P = { id: id, d: d, v: v, a: a, segs: [], done: {}, hidden: false, ctl: new AbortController() };
     var me = P;
     var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
     me.auto = autoChain; autoChain = false;
@@ -607,7 +607,7 @@
         findNext(d).then(function (x) {
           var r = x.r; next = x.id; me.next = next;
           // Android: the next clip's sound link is kept, so at the end the same element switches to it at once
-          var f2 = me.a && pickFormats(r.data);
+          var f2 = me.a && !me.mse && pickFormats(r.data);
           if (f2 && f2.audio) { me.prep = { id: next, url: absolutize(f2.audio, r.base) }; plog('următorul e pregătit'); }
         }).catch(function (e) { plog('următorul n-a venit: ' + (e && e.message)); });
       }, { signal: me.ctl.signal });
@@ -673,16 +673,23 @@
 
   function startMse(id, d, f, base, stage) {
     var v = $('#pv');
-    P = { id: id, v: v, a: null, segs: [], done: {}, hidden: false, mse: { dead: false }, ctl: new AbortController() };
+    // Android lets only a sound element play with the screen off (a picture element is paused by the phone),
+    // so there the sound has its own element with its own stream and the picture follows it on screen.
+    // iPhone: one element for both, as before.
+    var ae = isIOS() ? null : (AUD || (AUD = new Audio()));
+    var c = ae || v; // the element that is heard: it leads the time
+    P = { id: id, d: d, v: v, a: ae, segs: [], done: {}, hidden: false, mse: { dead: false }, ctl: new AbortController() };
     var me = P, st = me.mse;
     var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
+    var onC = function (t, fn) { c.addEventListener(t, fn, { signal: me.ctl.signal }); };
     me.auto = autoChain; autoChain = false;
     carry = null;
     plog('pornește ' + id + ' (flux, calea ' + stage + ')');
-    on('playing', function () { clearTimeout(me.watch); }); // it really plays: the 'stuck' check is over
-    var ms = new MSE();
+    onC('playing', function () { clearTimeout(me.watch); }); // it really plays: the 'stuck' check is over
+    var ms = new MSE(), msA = ae ? new MSE() : null;
     v.disableRemotePlayback = true; // required by iPhone for this kind of player
     v.src = URL.createObjectURL(ms);
+    if (ae) { v.muted = true; try { ae.pause(); } catch (e) {} ae.src = URL.createObjectURL(msA); }
 
     var failed = function (why) {
       if (P !== me || me.failed) return;
@@ -726,6 +733,7 @@
       tracks.push(tr); return tr;
     }
     var tv = track(f.vf), ta = track(f.af);
+    tv.ms = ms; ta.ms = msA || ms;
 
     function setup(tr) {
       var ie = parseInt(tr.init.split('-')[1], 10), xs = parseInt(tr.index.split('-')[0], 10), xe = parseInt(tr.index.split('-')[1], 10);
@@ -741,8 +749,8 @@
       return t;
     }
     function pump(tr) {
-      if (st.dead || tr.busy || !tr.sb || ms.readyState !== 'open') return;
-      var t = v.currentTime, ahead = bufferedEnd(tr, t);
+      if (st.dead || tr.busy || !tr.sb || tr.ms.readyState !== 'open') return;
+      var t = c.currentTime, ahead = bufferedEnd(tr, t);
       // with the screen locked the phone wakes the app rarely, so keep a few minutes ready instead of 30 s
       if (ahead - t > (document.hidden ? 180 : 30)) return;
       var seg = null;
@@ -761,21 +769,22 @@
       get(tr.url, seg.a, seg.b).then(function (buf) {
         if (st.dead || gen !== tr.gen) return; // the person jumped elsewhere meanwhile
         // keep memory low: drop what is far behind
-        if (v.currentTime > 60 && !tr.sb.updating) {
-          return appendTo(tr.sb, buf).then(function () { try { tr.sb.remove(0, v.currentTime - 40); } catch (e) {} });
+        if (c.currentTime > 60 && !tr.sb.updating) {
+          return appendTo(tr.sb, buf).then(function () { try { tr.sb.remove(0, c.currentTime - 40); } catch (e) {} });
         }
         return appendTo(tr.sb, buf);
       }).then(function () { if (gen === tr.gen) { tr.busy = false; pump(tr); } }, function (e) {
         if (gen !== tr.gen) return;
         tr.busy = false;
         if (document.hidden) plog('bucata n-a venit: ' + (e && (e.name + ' ' + e.message)));
-        if (!st.dead && v.readyState < 2) failed(e && e.message);
+        if (!st.dead && c.readyState < 2) failed(e && e.message);
       });
     }
     function maybeEnd() {
-      if (tracks.every(function (x) { return x.ended; }) && ms.readyState === 'open' && tracks.every(function (x) { return !x.sb.updating; })) {
-        try { ms.endOfStream(); } catch (e) {}
-      }
+      [ms, msA].forEach(function (m) {
+        var ts = tracks.filter(function (x) { return x.ms === m; });
+        if (m && ts.every(function (x) { return x.ended && !x.sb.updating; }) && m.readyState === 'open') { try { m.endOfStream(); } catch (e) {} }
+      });
     }
     function pumpAll() { tracks.forEach(pump); }
 
@@ -788,12 +797,12 @@
     }
     // the two clips rarely meet to the millisecond: a small hole at the seam is jumped over
     function overSeam() {
-      if (nx && nx.joined === 2 && v.currentTime < nx.off && nx.off - v.currentTime < 2) {
-        var ends = tracks.map(function (x) { return bufferedEnd(x, v.currentTime); });
-        if (Math.min.apply(null, ends) - v.currentTime < 0.3) { try { v.currentTime = nx.off + 0.05; } catch (e) {} }
+      if (nx && nx.joined === 2 && c.currentTime < nx.off && nx.off - c.currentTime < 2) {
+        var ends = tracks.map(function (x) { return bufferedEnd(x, c.currentTime); });
+        if (Math.min.apply(null, ends) - c.currentTime < 0.3) { try { c.currentTime = nx.off + 0.05; } catch (e) {} }
       }
     }
-    on('waiting', overSeam);
+    onC('waiting', overSeam);
     function lastT1(tr) { return tr.segs && tr.segs.length ? tr.segs[tr.segs.length - 1].t1 : 0; }
     function prepNext() {
       if (nx || chainBusy || prepFailed || !me.next || st.dead) return;
@@ -831,10 +840,10 @@
       var n = nx; nx = null; prepFailed = false;
       plog('cântă următorul ' + n.id + ' (lipit)');
       cur = { id: n.id, d: n.d, off: n.off };
-      me.id = n.id; me.segs = []; me.done = {}; me.chained = true; me.wentNext = false;
+      me.id = n.id; me.d = n.d; me.segs = []; me.done = {}; me.chained = true; me.wentNext = false;
       me.next = nextOf(n.d);
       addHistory(n.d); PLAYED.push(n.id); PLAYED = PLAYED.slice(-20);
-      try { history.replaceState(null, '', location.pathname + location.search + '#/watch?v=' + n.id); } catch (e) {}
+      if (!inMini()) { try { history.replaceState(null, '', location.pathname + location.search + '#/watch?v=' + n.id); } catch (e) {} }
       if ('mediaSession' in navigator) {
         try {
           navigator.mediaSession.metadata = new MediaMetadata({
@@ -843,60 +852,80 @@
           });
         } catch (e) {}
       }
-      nowPlaying(n.id, n.d, v, n.off);
-      showInfo(n.id, n.d);
+      nowPlaying(n.id, n.d, c, n.off);
+      if (!inMini()) showInfo(n.id, n.d);
     }
-    on('timeupdate', function () {
+    onC('timeupdate', function () {
       if (P !== me) return;
-      if (nx && nx.joined === 2 && v.currentTime >= nx.off) becomeNext();
-      else if (me.next && lastT1(tv) - v.currentTime < 150) prepNext();
+      if (nx && nx.joined === 2 && c.currentTime >= nx.off) becomeNext();
+      else if (me.next && lastT1(tv) - c.currentTime < 150) prepNext();
     });
 
-    ms.addEventListener('sourceopen', function () {
-      if (st.dead) return;
-      try { ms.duration = Number(d.lengthSeconds) || 0; } catch (e) {}
-      Promise.all([setup(tv), setup(ta)]).then(function () {
+    var opened = function (m) {
+      return new Promise(function (ok) { if (m.readyState === 'open') ok(); else m.addEventListener('sourceopen', ok, { once: true }); }).then(function () {
+        try { m.duration = Number(d.lengthSeconds) || 0; } catch (e) {}
+      });
+    };
+    (function () {
+      Promise.all([opened(ms), msA && opened(msA)]).then(function () {
+        if (st.dead) return;
+        return Promise.all([setup(tv), setup(ta)]);
+      }).then(function () {
         if (st.dead) return;
         // both channels must exist before anything is added to either of them
-        tracks.forEach(function (x) { x.sb = ms.addSourceBuffer(x.type); });
+        tracks.forEach(function (x) { x.sb = x.ms.addSourceBuffer(x.type); });
         return Promise.all(tracks.map(function (x) { return appendTo(x.sb, x.initBuf); }));
       }).then(function () {
         if (st.dead) return;
         pumpAll();
-        me.sync = setInterval(function () { if (P === me) { pumpAll(); sbTick(v); overSeam(); } }, 700);
+        me.sync = setInterval(function () {
+          if (P !== me) return;
+          pumpAll(); sbTick(v); overSeam();
+          // Android, on screen: the picture keeps up with the sound
+          if (ae && !document.hidden && !v.paused && Math.abs(v.currentTime - ae.currentTime) > 0.5) v.currentTime = ae.currentTime;
+        }, 700);
       }).catch(function (e) { failed(e && e.message); });
-    }, { once: true });
-    on('seeking', function () {
+    })();
+    if (ae) {
+      // Android: the player's buttons work on the sound; the picture plays only on screen
+      on('seeking', function () { if (Math.abs(ae.currentTime - v.currentTime) > 1) ae.currentTime = v.currentTime; });
+      on('play', function () { if (P === me && ae.paused && !document.hidden) ae.play().catch(function () {}); });
+      on('pause', function () { if (P === me && !document.hidden && touchedNow()) ae.pause(); });
+      onC('play', function () { if (P === me && !document.hidden) v.play().catch(function () {}); });
+      onC('pause', function () { if (P === me && !document.hidden) v.pause(); });
+      ae.addEventListener('error', function () { failed('a' + (ae.error ? ae.error.code : 0)); }, { signal: me.ctl.signal });
+    }
+    onC('seeking', function () {
       tracks.forEach(function (x) {
         x.ended = false;
         // a jump outside what is already loaded: stop waiting for the old piece and fetch from the new place
-        if (x.sb && bufferedEnd(x, v.currentTime) === v.currentTime) { x.gen++; x.busy = false; }
+        if (x.sb && bufferedEnd(x, c.currentTime) === c.currentTime) { x.gen++; x.busy = false; }
       });
       pumpAll();
     });
-    on('timeupdate', function () { sbTick(v); if (!v.paused) lastPlay = Date.now(); if (document.hidden) pumpAll(); });
-    on('playing', function () { if (P === me) nowPlaying(cur.id, cur.d, v, cur.off); });
-    on('pause', function () { if (P === me) nowPlaying(cur.id, cur.d, v, cur.off); });
+    onC('timeupdate', function () { sbTick(v); if (!c.paused) lastPlay = Date.now(); if (document.hidden) pumpAll(); });
+    onC('playing', function () { if (P === me) nowPlaying(cur.id, cur.d, c, cur.off); });
+    onC('pause', function () { if (P === me) nowPlaying(cur.id, cur.d, c, cur.off); });
     on('error', function () { failed('v' + (v.error ? v.error.code : 0)); });
 
     // Locking the screen makes iPhone pause the clip by itself. If the person did not ask for the pause
     // (from the app or the lock screen controls), start it again right away.
     var userPaused = false, lastPlay = 0, visiblePauseAt = 0, hiddenAt = 0;
     var resume = function () {
-      if (P !== me || userPaused || !v.paused || v.ended) return;
+      if (P !== me || userPaused || !c.paused || c.ended) return;
       // paused while the app was still on screen, well before the lock: that was the person
       if (visiblePauseAt && hiddenAt - visiblePauseAt > 1500) return;
       if (pauseAt - lastPlay > 3000) return; // it was not playing just before: leave it alone
-      v.play().catch(function () {});
+      c.play().catch(function () {});
     };
     var pauseAt = 0;
-    on('play', function () { userPaused = false; me.userPaused = false; visiblePauseAt = 0; });
-    on('pause', function () {
+    onC('play', function () { userPaused = false; me.userPaused = false; visiblePauseAt = 0; });
+    onC('pause', function () {
       pauseAt = Date.now();
-      if (v.ended || userPaused) return;
-      if (document.hidden) { setTimeout(resume, 250); retryPlay(me, function () { return v.paused && !v.ended && !userPaused; }, resume); }
+      if (c.ended || userPaused) return;
+      if (document.hidden) { setTimeout(resume, 250); retryPlay(me, function () { return c.paused && !c.ended && !userPaused; }, resume); }
       else if (touchedNow()) { visiblePauseAt = Date.now(); userPaused = true; me.userPaused = true; } // the person's own pause
-      else retryPlay(me, function () { return v.paused && !v.ended && !userPaused; }, resume); // a notification
+      else retryPlay(me, function () { return c.paused && !c.ended && !userPaused; }, resume); // a notification
     });
     var onVis = function () {
       if (P !== me) { document.removeEventListener('visibilitychange', onVis); return; }
@@ -912,22 +941,23 @@
           title: d.title, artist: d.author,
           artwork: [{ src: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
         });
-        navigator.mediaSession.setActionHandler('play', function () { userPaused = false; me.userPaused = false; v.play(); });
-        navigator.mediaSession.setActionHandler('pause', function () { userPaused = true; me.userPaused = true; v.pause(); });
-        navigator.mediaSession.setActionHandler('seekbackward', function () { v.currentTime = Math.max(0, v.currentTime - 10); });
-        navigator.mediaSession.setActionHandler('seekforward', function () { v.currentTime += 10; });
+        navigator.mediaSession.setActionHandler('play', function () { userPaused = false; me.userPaused = false; c.play(); });
+        navigator.mediaSession.setActionHandler('pause', function () { userPaused = true; me.userPaused = true; c.pause(); if (ae) v.pause(); });
+        navigator.mediaSession.setActionHandler('seekbackward', function () { c.currentTime = Math.max(0, c.currentTime - 10); });
+        navigator.mediaSession.setActionHandler('seekforward', function () { c.currentTime += 10; });
       } catch (e) {}
     }
     loadSegments(id);
 
     var armWatch = function () {
       clearTimeout(me.watch);
-      me.watch = setTimeout(function () { if (P === me && v.readyState < 2) failed('t' + v.readyState); }, 15000);
+      me.watch = setTimeout(function () { if (P === me && c.readyState < 2) failed('t' + c.readyState); }, 15000);
     };
     // the 'not loading' clock starts only when the clip really starts: if the phone does not let it start
     // by itself, it waits for the play button instead of being marked as broken
-    on('play', armWatch); iosAutoPlay(v);
-    watchStops(v, me, 'player');
+    onC('play', armWatch); iosAutoPlay(c);
+    if (ae) v.play().catch(function () {});
+    watchStops(c, me, ae ? 'sunet' : 'player');
     autoNext(me, d);
   }
 
@@ -971,10 +1001,37 @@
   function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function isStandalone() { return window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches; }
 
+  /* Small player: while the person looks at other pages the clip keeps playing in a small window in the corner.
+     A tap on it goes back to the clip's page (same player, nothing reloads); the X stops it. */
+  var mini = document.createElement('div');
+  mini.className = 'mini'; mini.hidden = true;
+  mini.innerHTML = '<div class="mt" role="button" aria-label="Înapoi la clip"></div><button class="mx" aria-label="Închide">✕</button>';
+  document.body.appendChild(mini);
+  mini.querySelector('.mt').onclick = function () { if (P) location.hash = '#/watch?v=' + P.id; };
+  mini.querySelector('.mx').onclick = function (e) { e.stopPropagation(); destroyPlayer(); hideMini(); };
+  function toMini() {
+    if (!P || P.failed || !VID) return false;
+    if (VID.parentNode !== mini) { VID.controls = false; mini.insertBefore(VID, mini.firstChild); }
+    mini.hidden = false;
+    return true;
+  }
+  function hideMini() { mini.hidden = true; if (VID) VID.controls = true; }
+  function inMini() { return !!VID && VID.parentNode === mini; }
+  // back to the page of the clip that plays, around the same player
+  function backFromMini() {
+    var d = P.d; setTab('');
+    view.innerHTML = '<div class="player"><div id="pvslot"></div></div>' + infoHtml(d, null) +
+      '<h2>Următoarele</h2><div class="rel">' + (d.recommendedVideos || []).map(card).join('') + '</div>';
+    $('#pvslot').replaceWith(VID); hideMini();
+    bindInfo(P.id, d);
+    window.scrollTo(0, 0);
+  }
+
   function route() {
     var h = location.hash.replace(/^#/, '') || '/';
     var path = h.split('?')[0], qs = new URLSearchParams(h.split('?')[1] || '');
-    if (path !== '/watch') destroyPlayer();
+    if (path !== '/watch') { if (!toMini()) destroyPlayer(); }
+    else if (P && P.d && qs.get('v') === P.id && inMini()) { backFromMini(); return; }
     try {
       if (path === '/watch' && qs.get('v')) pageWatch(qs.get('v'));
       else if (path === '/search' && qs.get('q')) pageSearch(qs.get('q'));
