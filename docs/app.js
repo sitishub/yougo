@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.8 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.9 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -281,7 +281,7 @@
     if (!P) return;
     try { clearInterval(P.sync); clearTimeout(P.watch); if (P.mse) P.mse.dead = true; if (P.ctl) P.ctl.abort(); } catch (e) {}
     try { P.v.pause(); P.v.removeAttribute('src'); P.v.load(); } catch (e) {}
-    try { if (P.a) { P.a.pause(); P.a.removeAttribute('src'); P.a.load(); } } catch (e) {}
+    try { if (P.a && !P.carried) { P.a.pause(); P.a.removeAttribute('src'); P.a.load(); } } catch (e) {}
     P = null;
   }
 
@@ -326,13 +326,22 @@
       addHistory(d);
       view.innerHTML = '<div class="player"><div id="pvslot"></div>' +
         (f ? '' : '<div class="msg">Clipul nu poate fi redat acum (poate fi cu restricție de vârstă sau live).</div>') + '</div>' +
-        '<div class="info"><h1>' + esc(d.title) + '</h1><div class="s">' + esc(fmtViews(d.viewCount)) + ' • ' + esc(d.publishedText || '') + '</div>' +
+        infoHtml(d, f) + '<h2>Următoarele</h2><div class="rel">' + (d.recommendedVideos || []).map(card).join('') + '</div>';
+      $('#pvslot').replaceWith(videoEl('https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg'));
+      bindInfo(id, d);
+      if (f && f.vf && useMse(d)) startMse(id, d, f, base, stage);
+      else if (f) startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base), stage);
+      window.scrollTo(0, 0);
+    }).catch(function (e) { errorBox(e, function () { pageWatch(id); }); });
+  }
+  function infoHtml(d, f) {
+    return '<div class="info"><h1>' + esc(d.title) + '</h1><div class="s">' + esc(fmtViews(d.viewCount)) + ' • ' + esc(d.publishedText || '') + '</div>' +
         '<div class="chan"><a class="n" href="#/channel?id=' + encodeURIComponent(d.authorId) + '">' + esc(d.author) + '</a>' +
         '<button class="btn ' + (isSub(d.authorId) ? '' : 'white') + '" id="subBtn">' + (isSub(d.authorId) ? 'Abonat' : 'Abonează-te') + '</button></div>' +
         '<div class="opts"><button class="btn" id="shareBtn">Distribuie</button><span class="btn" style="cursor:default">' + esc(f && f.label || '') + '</span></div>' +
-        (d.description ? '<div class="desc" id="desc">' + esc(d.description) + '</div>' : '') + '</div>' +
-        '<h2>Următoarele</h2><div class="rel">' + (d.recommendedVideos || []).map(card).join('') + '</div>';
-      $('#pvslot').replaceWith(videoEl('https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg'));
+        (d.description ? '<div class="desc" id="desc">' + esc(d.description) + '</div>' : '') + '</div>';
+  }
+  function bindInfo(id, d) {
       $('#subBtn').onclick = function () {
         toggleSub(d.authorId, d.author);
         var on = isSub(d.authorId); this.textContent = on ? 'Abonat' : 'Abonează-te'; this.className = 'btn ' + (on ? '' : 'white');
@@ -343,25 +352,24 @@
         else if (navigator.clipboard) navigator.clipboard.writeText(u).then(function () { toast('Link copiat'); });
       };
       var de = $('#desc'); if (de) de.onclick = function () { de.classList.toggle('open'); };
-      if (f && f.vf && useMse(d)) startMse(id, d, f, base, stage);
-      else if (f) startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base), stage);
-      window.scrollTo(0, 0);
-    }).catch(function (e) { errorBox(e, function () { pageWatch(id); }); });
+  }
+  // the player goes on with the next clip: only the title, channel and list under it change
+  function showInfo(id, d) {
+    var inf = $('.info'), rel = $('.rel');
+    if (!inf || !rel) return;
+    var t = document.createElement('div'); t.innerHTML = infoHtml(d, null);
+    inf.replaceWith(t.firstChild);
+    rel.innerHTML = (d.recommendedVideos || []).map(card).join('');
+    bindInfo(id, d);
   }
 
   function startPlayer(id, d, vUrl, aUrl, stage) {
     var v = $('#pv');
-    // one sound element for the whole visit: with the screen off the phone lets an element that already
-    // played start the next clip, a brand new one it may refuse
-    var a = null, handed = false;
-    if (aUrl) {
-      // the next clip's sound was already started from the spare element when the last one ended
-      if (handoff && handoff.id === id && handoff.url === aUrl) { a = handoff.a; handed = true; SPARE = AUD; AUD = a; }
-      else a = AUD || (AUD = new Audio());
-      if (!SPARE) SPARE = new Audio();
-    }
-    dropHandoff(a);
-    plog('pornește ' + id + ' (calea ' + stage + (handed ? ', din rezervă' : '') + ')');
+    // one sound element for the whole visit; when a clip ended it already went on with this clip's sound
+    var a = aUrl ? (AUD || (AUD = new Audio())) : null;
+    var handed = !!(a && carry && carry.id === id && carry.url === aUrl);
+    carry = null;
+    plog('pornește ' + id + ' (calea ' + stage + (handed ? ', sunetul merge deja' : '') + ')');
     P = { id: id, v: v, a: a, segs: [], done: {}, hidden: false, ctl: new AbortController() };
     var me = P;
     var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
@@ -482,12 +490,7 @@
     if (a) a.addEventListener('pause', onPause, { signal: me.ctl.signal });
     autoNext(me, d);
   }
-  var AUD = null, SPARE = null, handoff = null;
-  // a prepared sound that was not used (another way of playing was chosen) must not keep playing
-  function dropHandoff(used) {
-    if (handoff && handoff.a !== used) { try { handoff.a.pause(); } catch (e) {} }
-    handoff = null;
-  }
+  var AUD = null, carry = null; // carry: the next clip whose sound the element already plays
   // a short record of what happened while playing, shown in Settings (to find out what a phone does with the screen off)
   var PLOG = get('plog', []);
   function plog(t) {
@@ -534,17 +537,9 @@
         asked = true;
         api(path).then(function (r) {
           ahead[path] = { r: r, t: Date.now() };
-          // Android: the next clip's sound is loaded now in the spare element, so at the end it starts at once,
-          // without waiting for the network with the screen off
-          if (me.a && SPARE && SPARE !== me.a && P === me) {
-            var f2 = pickFormats(r.data);
-            if (f2 && f2.audio) {
-              var u = absolutize(f2.audio, r.base);
-              try { SPARE.preload = 'auto'; SPARE.src = u; SPARE.load(); } catch (e) {}
-              me.prep = { id: next, a: SPARE, url: u };
-              plog('următorul e pregătit');
-            }
-          }
+          // Android: the next clip's sound link is kept, so at the end the same element switches to it at once
+          var f2 = me.a && pickFormats(r.data);
+          if (f2 && f2.audio) { me.prep = { id: next, url: absolutize(f2.audio, r.base) }; plog('următorul e pregătit'); }
         }).catch(function (e) { plog('următorul n-a venit: ' + (e && e.message)); });
       }, { signal: me.ctl.signal });
       m.addEventListener('ended', function () {
@@ -553,8 +548,10 @@
           plog('s-a terminat ' + me.id);
           var h = me.prep;
           if (h && h.id === me.next) {
-            handoff = h;
-            h.a.play().then(function () { plog('următorul cântă'); }, function (e) { plog('rezerva refuzată: ' + (e && e.name)); });
+            // same element, new clip, right away: the sound never stops, so the phone keeps the app awake
+            carry = h; me.carried = true;
+            me.a.src = h.url;
+            me.a.play().then(function () { plog('următorul cântă'); }, function (e) { plog('următorul refuzat: ' + (e && e.name)); });
           }
           location.hash = '#/watch?v=' + me.next;
         }
@@ -574,7 +571,6 @@
      the file is), so here the app downloads the clip itself, piece by piece, picture and sound separately,
      and hands the pieces to the player (MediaSource, the same way YouTube's own site plays). */
   var MSE = window.ManagedMediaSource || window.MediaSource;
-  var startAt = 0; // where the next drawn clip starts (after joined clips, so playback goes on from the same second)
   function useMse(d) { return isIOS() && !!MSE && !d.liveNow; }
 
   function parseSidx(buf, indexStart) {
@@ -607,8 +603,7 @@
     var me = P, st = me.mse;
     var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
     me.auto = autoChain; autoChain = false;
-    me.startAt = startAt; startAt = 0;
-    dropHandoff(null);
+    carry = null;
     plog('pornește ' + id + ' (iPhone, calea ' + stage + ')');
     on('playing', function () { clearTimeout(me.watch); }); // it really plays: the 'stuck' check is over
     var ms = new MSE();
@@ -680,7 +675,7 @@
       for (var i = 0; i < tr.segs.length; i++) if (tr.segs[i].t1 > ahead + 0.05) { seg = tr.segs[i]; break; }
       if (!seg) {
         var k = tr === tv ? 0 : 1;
-        if (document.hidden && me.next && !prepFailed) {
+        if (me.next && !prepFailed) {
           if (!nx) prepNext();
           if (nx && !nx.used[k]) { joinTrack(tr, k); return; }
           if (chainBusy) return; // the next clip is still on its way: do not close the stream yet
@@ -709,9 +704,9 @@
     }
     function pumpAll() { tracks.forEach(pump); }
 
-    /* Screen off: when a clip ends the iPhone puts the app to sleep before the next clip can load.
+    /* When a clip ends the iPhone (screen off) puts the app to sleep before the next clip can load.
        So the next clip is fetched a couple of minutes early and joined to the end of this one, in the
-       same player, and the sound simply goes on. Back on screen, the page is redrawn for the clip that plays. */
+       same player, and it simply goes on, with the screen on or off. Only the title under the player changes. */
     var cur = { id: id, d: d, off: 0 }, nx = null, chainBusy = false, prepFailed = false;
     function idle(sb) {
       return sb.updating ? new Promise(function (ok) { sb.addEventListener('updateend', ok, { once: true }); }).then(function () { return idle(sb); }) : Promise.resolve();
@@ -772,18 +767,12 @@
           });
         } catch (e) {}
       }
-      if (!document.hidden) redrawHere();
-    }
-    // redraw the page for the clip that plays now, from the same second
-    function redrawHere() {
-      if (P !== me || !me.chained) return;
-      startAt = Math.max(0, v.currentTime - cur.off);
-      pageWatch(cur.id, 1);
+      showInfo(n.id, n.d);
     }
     on('timeupdate', function () {
       if (P !== me) return;
       if (nx && nx.joined === 2 && v.currentTime >= nx.off) becomeNext();
-      else if (document.hidden && me.next && lastT1(tv) - v.currentTime < 150) prepNext();
+      else if (me.next && lastT1(tv) - v.currentTime < 150) prepNext();
     });
 
     ms.addEventListener('sourceopen', function () {
@@ -796,7 +785,6 @@
         return Promise.all(tracks.map(function (x) { return appendTo(x.sb, x.initBuf); }));
       }).then(function () {
         if (st.dead) return;
-        if (me.startAt) { try { v.currentTime = me.startAt; } catch (e) {} }
         pumpAll();
         me.sync = setInterval(function () { if (P === me) { pumpAll(); sbTick(v); overSeam(); } }, 700);
       }).catch(function (e) { failed(e && e.message); });
@@ -834,7 +822,6 @@
     var onVis = function () {
       if (P !== me) { document.removeEventListener('visibilitychange', onVis); return; }
       if (document.hidden) { hiddenAt = Date.now(); setTimeout(resume, 250); setTimeout(resume, 1200); pumpAll(); }
-      else redrawHere(); // back on screen after clips were joined: show the clip that plays now
     };
     document.addEventListener('visibilitychange', onVis);
     // a tap on the picture while the app is open is the person's own pause
