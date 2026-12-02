@@ -215,7 +215,9 @@
       '<h2 style="margin:24px 0 0">Linkuri</h2>' +
       '<div class="row"><div class="l">GitHub<small>github.com/sitishub/yougo</small></div><a class="btn" href="https://github.com/sitishub/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.7 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
+      '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
+      '<p class="empty" style="padding:20px 0">YouGo 1.8 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -351,7 +353,15 @@
     var v = $('#pv');
     // one sound element for the whole visit: with the screen off the phone lets an element that already
     // played start the next clip, a brand new one it may refuse
-    var a = aUrl ? (AUD || (AUD = new Audio())) : null;
+    var a = null, handed = false;
+    if (aUrl) {
+      // the next clip's sound was already started from the spare element when the last one ended
+      if (handoff && handoff.id === id && handoff.url === aUrl) { a = handoff.a; handed = true; SPARE = AUD; AUD = a; }
+      else a = AUD || (AUD = new Audio());
+      if (!SPARE) SPARE = new Audio();
+    }
+    dropHandoff(a);
+    plog('pornește ' + id + ' (calea ' + stage + (handed ? ', din rezervă' : '') + ')');
     P = { id: id, v: v, a: a, segs: [], done: {}, hidden: false, ctl: new AbortController() };
     var me = P;
     var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
@@ -369,15 +379,14 @@
       };
       document.addEventListener('touchend', unlock, true);
       document.addEventListener('click', unlock, true);
-      try { a.load(); } catch (e) {}
       v.muted = true;
-      a.src = aUrl; a.preload = 'auto';
-      // keep the sound locked to the picture
-      on('play', function () { if (P && P.a === a) { a.currentTime = v.currentTime; a.play().catch(function () {}); } });
+      if (!handed) { try { a.load(); } catch (e) {} a.src = aUrl; a.preload = 'auto'; }
+      // keep the sound locked to the picture; with the screen off the sound leads and the picture follows later
+      on('play', function () { if (P && P.a === a) { if (!document.hidden) a.currentTime = v.currentTime; a.play().catch(function () {}); } });
       on('pause', function () { if (P && P.a === a && !document.hidden) a.pause(); });
       on('seeking', function () { if (P && P.a === a) a.currentTime = v.currentTime; });
       on('waiting', function () { if (P && P.a === a && !document.hidden) a.pause(); });
-      on('playing', function () { if (P && P.a === a) { a.currentTime = v.currentTime; a.play().catch(function () {}); } });
+      on('playing', function () { if (P && P.a === a) { if (!document.hidden) a.currentTime = v.currentTime; a.play().catch(function () {}); } });
       on('ratechange', function () { a.playbackRate = v.playbackRate; });
       on('volumechange', function () { if (!v.muted) { a.volume = v.volume; v.muted = true; } });
       on('ended', function () { a.pause(); });
@@ -396,6 +405,7 @@
       P.failed = true;
       clearTimeout(me.watch);
       // this way did not work: move to the next one
+      plog('calea ' + stage + ' n-a mers');
       if (stage < 2) { autoChain = me.auto; pageWatch(id, stage + 1); return; }
       var box = document.createElement('div'); box.className = 'msg';
       var code = 'cod ' + stage + '-' + (v.error ? v.error.code : 0) + (a && a.error ? a.error.code : 0) + '-' + v.readyState + v.networkState;
@@ -452,7 +462,10 @@
       if (isIOS()) armWatch();
       v.play().catch(function () {});
       // screen off: the picture does not start, so the sound starts by itself
-      if (a && document.hidden) { a.currentTime = 0; a.play().catch(function () {}); }
+      if (a && document.hidden && !handed) {
+        a.currentTime = 0;
+        a.play().then(function () { plog('sunetul a pornit'); }, function (e) { plog('sunetul refuzat: ' + (e && e.name)); });
+      }
     }
     // a pause the person did not ask for: start again
     var isOff = function () {
@@ -469,7 +482,20 @@
     if (a) a.addEventListener('pause', onPause, { signal: me.ctl.signal });
     autoNext(me, d);
   }
-  var AUD = null;
+  var AUD = null, SPARE = null, handoff = null;
+  // a prepared sound that was not used (another way of playing was chosen) must not keep playing
+  function dropHandoff(used) {
+    if (handoff && handoff.a !== used) { try { handoff.a.pause(); } catch (e) {} }
+    handoff = null;
+  }
+  // a short record of what happened while playing, shown in Settings (to find out what a phone does with the screen off)
+  var PLOG = get('plog', []);
+  function plog(t) {
+    var n = new Date();
+    PLOG.unshift(('0' + n.getHours()).slice(-2) + ':' + ('0' + n.getMinutes()).slice(-2) + ':' + ('0' + n.getSeconds()).slice(-2) + (document.hidden ? ' · ecran stins · ' : ' · ') + t);
+    PLOG = PLOG.slice(0, 40); set('plog', PLOG);
+  }
+  document.addEventListener('visibilitychange', function () { plog(document.hidden ? 'ecranul s-a stins' : 'ecranul s-a aprins'); });
   // A pause the person did not ask for (a notification sound, a short system sound) is undone:
   // the person's own pauses come from a touch in the app or from the lock screen / notification controls.
   var lastTouch = 0;
@@ -506,10 +532,32 @@
       m.addEventListener('timeupdate', function () {
         if (asked || P !== me || !m.duration || m.duration - m.currentTime > 40) return;
         asked = true;
-        api(path).then(function (r) { ahead[path] = { r: r, t: Date.now() }; }).catch(function () {});
+        api(path).then(function (r) {
+          ahead[path] = { r: r, t: Date.now() };
+          // Android: the next clip's sound is loaded now in the spare element, so at the end it starts at once,
+          // without waiting for the network with the screen off
+          if (me.a && SPARE && SPARE !== me.a && P === me) {
+            var f2 = pickFormats(r.data);
+            if (f2 && f2.audio) {
+              var u = absolutize(f2.audio, r.base);
+              try { SPARE.preload = 'auto'; SPARE.src = u; SPARE.load(); } catch (e) {}
+              me.prep = { id: next, a: SPARE, url: u };
+              plog('următorul e pregătit');
+            }
+          }
+        }).catch(function (e) { plog('următorul n-a venit: ' + (e && e.message)); });
       }, { signal: me.ctl.signal });
       m.addEventListener('ended', function () {
-        if (P === me && !me.wentNext) { me.wentNext = true; autoChain = true; location.hash = '#/watch?v=' + me.next; }
+        if (P === me && !me.wentNext) {
+          me.wentNext = true; autoChain = true;
+          plog('s-a terminat ' + me.id);
+          var h = me.prep;
+          if (h && h.id === me.next) {
+            handoff = h;
+            h.a.play().then(function () { plog('următorul cântă'); }, function (e) { plog('rezerva refuzată: ' + (e && e.name)); });
+          }
+          location.hash = '#/watch?v=' + me.next;
+        }
       }, { signal: me.ctl.signal });
     });
     me.next = next;
@@ -560,6 +608,8 @@
     var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
     me.auto = autoChain; autoChain = false;
     me.startAt = startAt; startAt = 0;
+    dropHandoff(null);
+    plog('pornește ' + id + ' (iPhone, calea ' + stage + ')');
     on('playing', function () { clearTimeout(me.watch); }); // it really plays: the 'stuck' check is over
     var ms = new MSE();
     v.disableRemotePlayback = true; // required by iPhone for this kind of player
@@ -568,6 +618,7 @@
     var failed = function (why) {
       if (P !== me || me.failed) return;
       me.failed = true; st.dead = true; clearTimeout(me.watch);
+      plog('calea ' + stage + ' n-a mers: ' + (why || ''));
       if (stage < 1) { autoChain = me.auto; pageWatch(id, stage + 1); return; }
       var box = document.createElement('div'); box.className = 'msg';
       box.innerHTML = 'Clipul nu s-a putut încărca de pe acest server.<br><br><button class="btn red">Încearcă alt server</button><br><small style="opacity:.5">cod m' + stage + '-' + esc(why || '') + '</small>';
@@ -684,9 +735,10 @@
         var t2 = [f2.vf, f2.af].map(function (x) { return { url: absolutize(x.url, r.base), type: x.type, init: x.init, index: x.index }; });
         return Promise.all(t2.map(setup)).then(function () {
           if (st.dead || P !== me) return;
+          plog('următorul e pregătit');
           nx = { id: nid, d: r.data, t: t2, used: [false, false], joined: 0, off: Math.max(lastT1(tv), lastT1(ta)) };
         });
-      }).catch(function () { prepFailed = true; }).then(function () { chainBusy = false; if (P === me) pumpAll(); });
+      }).catch(function (e) { plog('următorul n-a venit: ' + (e && e.message)); prepFailed = true; }).then(function () { chainBusy = false; if (P === me) pumpAll(); });
     }
     function joinTrack(tr, k) {
       var n = nx.t[k], off = nx.off, mine = nx;
@@ -701,11 +753,12 @@
         tr.ended = false; tr.busy = false;
         mine.joined++;
         pump(tr);
-      }, function () { prepFailed = true; tr.busy = false; tr.ended = true; maybeEnd(); });
+      }, function (e) { plog('lipirea n-a mers: ' + (e && e.message)); prepFailed = true; tr.busy = false; tr.ended = true; maybeEnd(); });
     }
     // the joined clip has started playing: it becomes the current one
     function becomeNext() {
       var n = nx; nx = null; prepFailed = false;
+      plog('cântă următorul ' + n.id + ' (lipit)');
       cur = { id: n.id, d: n.d, off: n.off };
       me.id = n.id; me.segs = []; me.done = {}; me.chained = true; me.wentNext = false;
       me.next = nextOf(n.d);
