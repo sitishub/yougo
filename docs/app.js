@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.12 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.13 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -461,7 +461,7 @@
     }
     loadSegments(id);
     {
-      if (isIOS()) { armWatch(); iosAutoPlay(v); }
+      if (isIOS()) { on('play', armWatch); iosAutoPlay(v); }
       else v.play().catch(function () {});
       // screen off: the picture does not start, so the sound starts by itself
       if (a && document.hidden && !handed) {
@@ -497,7 +497,7 @@
     v.play().catch(function (e) {
       plog('iPhone a cerut atingere: pornește fără sunet');
       v.muted = true;
-      v.play().catch(function () {});
+      v.play().catch(function () { plog('iPhone nu l-a lăsat să pornească singur: așteaptă butonul'); });
       var un = function () {
         document.removeEventListener('touchend', un, true); document.removeEventListener('click', un, true);
         v.muted = false; if (v.paused) v.play().catch(function () {});
@@ -921,7 +921,9 @@
       clearTimeout(me.watch);
       me.watch = setTimeout(function () { if (P === me && v.readyState < 2) failed('t' + v.readyState); }, 15000);
     };
-    armWatch(); iosAutoPlay(v);
+    // the 'not loading' clock starts only when the clip really starts: if the phone does not let it start
+    // by itself, it waits for the play button instead of being marked as broken
+    on('play', armWatch); iosAutoPlay(v);
     watchStops(v, me, 'player');
     autoNext(me, d);
   }
