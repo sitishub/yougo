@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.21 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.22 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -279,7 +279,7 @@
 
   function destroyPlayer() {
     if (!P) return;
-    try { clearInterval(P.sync); clearTimeout(P.watch); if (P.mse) P.mse.dead = true; if (P.ctl) P.ctl.abort(); } catch (e) {}
+    try { clearInterval(P.sync); clearInterval(P.longRetry); clearTimeout(P.watch); if (P.mse) P.mse.dead = true; if (P.ctl) P.ctl.abort(); } catch (e) {}
     try { P.v.pause(); P.v.removeAttribute('src'); P.v.load(); } catch (e) {}
     try { if (P.a && !P.carried) { P.a.pause(); P.a.removeAttribute('src'); P.a.load(); } } catch (e) {}
     P = null;
@@ -320,8 +320,13 @@
     setTab(''); destroyPlayer(); hideMini(); loading();
     var path = 'videos/' + encodeURIComponent(id) + (viaProxy ? '?local=true' : '');
     var pre = ahead[path]; delete ahead[path];
-    (pre && Date.now() - pre.t < 10 * 60e3 ? Promise.resolve(pre.r) : api(path)).then(function (r) {
+    var main = pre && Date.now() - pre.t < 10 * 60e3 ? Promise.resolve(pre.r) : api(path);
+    // Android: the picture comes straight from YouTube (quick, as before); only the sound goes through the stream
+    var direct = !isIOS() && onePlayer() && stage === 1 ? api('videos/' + encodeURIComponent(id)).catch(function () { return null; }) : Promise.resolve(null);
+    Promise.all([main, direct]).then(function (rs) {
+      var r = rs[0], rd = rs[1];
       var d = r.data, base = r.base;
+      var fd = rd && pickFormats(rd.data), dv = fd && fd.vf && !isLocked(fd) ? absolutize(fd.video, rd.base) : null;
       var f = pickFormats(d, stage === 2) || (stage === 2 ? pickFormats(d) : null);
       var locked = stage !== 3 && isLocked(f);
       // Android: a clip the server locks for the stream still plays from its direct link in the plain player
@@ -337,7 +342,7 @@
         infoHtml(d, f) + '<h2>Următoarele</h2><div class="rel">' + (d.recommendedVideos || []).map(card).join('') + '</div>';
       $('#pvslot').replaceWith(videoEl('https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg'));
       bindInfo(id, d);
-      if (f && f.vf && useMse(d) && stage !== 3) startMse(id, d, f, base, stage);
+      if (f && f.vf && useMse(d) && stage !== 3) startMse(id, d, f, base, stage, dv);
       else if (f) startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base), stage);
       window.scrollTo(0, 0);
     }).catch(function (e) { errorBox(e, function () { pageWatch(id); }); });
@@ -553,13 +558,30 @@
     document.addEventListener(t, function () { lastTouch = Date.now(); }, true);
   });
   function touchedNow() { return Date.now() - lastTouch < 1500; }
+  // headphones taken off / Bluetooth turned off: that pause stays (otherwise the music would come out of the speaker)
+  var lastDevice = 0;
+  try { navigator.mediaDevices.addEventListener('devicechange', function () { lastDevice = Date.now(); }); } catch (e) {}
+  function deviceChanged() { return Date.now() - lastDevice < 5000; }
   function retryPlay(me, isOff, play) {
+    if (deviceChanged()) { me.userPaused = true; plog('căștile s-au schimbat: rămâne pe pauză'); return; }
     [700, 1500, 3000, 5000, 8000, 12000].forEach(function (ms) {
       setTimeout(function () {
         if (P !== me || me.userPaused || touchedNow() || !isOff()) return;
+        if (deviceChanged()) { me.userPaused = true; return; }
         play();
       }, ms);
     });
+    // a longer stop, like a phone call: keep trying quietly every 3 s, so it goes on from the same second
+    // once the call is over (for up to 2 hours)
+    if (me.longRetry) return;
+    var until = Date.now() + 2 * 3600e3;
+    me.longRetry = setInterval(function () {
+      var stop = P !== me || me.userPaused || Date.now() > until || deviceChanged();
+      if (stop || !isOff()) { if (!stop && me.longRetried) plog('a pornit din nou după o pauză lungă'); clearInterval(me.longRetry); me.longRetry = null; me.longRetried = false; return; }
+      if (touchedNow()) return;
+      me.longRetried = true;
+      play();
+    }, 3000);
   }
 
   /* ---------------- next clip ----------------
@@ -611,7 +633,7 @@
     if (!next) return;
     // with the screen off on Android the picture stands still and only the sound plays,
     // so the end of the clip is watched on whichever of the two is moving
-    var els = me.a ? [v, me.a] : [v];
+    var els = me.a ? (me.mse ? [me.a] : [v, me.a]) : [v];
     els.forEach(function (m) {
       m.addEventListener('timeupdate', function () {
         if (asked || P !== me || !m.duration || m.duration - m.currentTime > 40) return;
@@ -683,7 +705,7 @@
     return null;
   }
 
-  function startMse(id, d, f, base, stage) {
+  function startMse(id, d, f, base, stage, dv) {
     var v = $('#pv');
     // Android lets only a sound element play with the screen off (a picture element is paused by the phone),
     // so there the sound has its own element with its own stream and the picture follows it on screen.
@@ -698,9 +720,13 @@
     carry = null;
     plog('pornește ' + id + ' (flux, calea ' + stage + ')');
     onC('playing', function () { clearTimeout(me.watch); }); // it really plays: the 'stuck' check is over
-    var ms = new MSE(), msA = ae ? new MSE() : null;
+    // Android with a direct picture link: the picture is a plain link, only the sound is a stream
+    var vStream = !(ae && dv);
+    var vOff = 0, vId = id; // the clip the picture shows and where it begins in the sound's time
+    var ms = vStream ? new MSE() : null, msA = ae ? new MSE() : null;
     v.disableRemotePlayback = true; // required by iPhone for this kind of player
-    v.src = URL.createObjectURL(ms);
+    v.src = vStream ? URL.createObjectURL(ms) : dv;
+    me.vOff = 0;
     if (ae) { v.muted = true; try { ae.pause(); } catch (e) {} ae.src = URL.createObjectURL(msA); }
 
     var failed = function (why) {
@@ -744,8 +770,10 @@
       var tr = { url: absolutize(fmt.url, base), type: fmt.type, init: fmt.init, index: fmt.index, segs: null, sb: null, busy: false, ended: false, gen: 0 };
       tracks.push(tr); return tr;
     }
-    var tv = track(f.vf), ta = track(f.af);
-    tv.ms = ms; ta.ms = msA || ms;
+    var tv = vStream ? track(f.vf) : null, ta = track(f.af);
+    if (tv) tv.ms = ms;
+    ta.ms = msA || ms;
+    var nTr = tracks.length;
 
     function setup(tr) {
       var ie = parseInt(tr.init.split('-')[1], 10), xs = parseInt(tr.index.split('-')[0], 10), xe = parseInt(tr.index.split('-')[1], 10);
@@ -768,7 +796,7 @@
       var seg = null;
       for (var i = 0; i < tr.segs.length; i++) if (tr.segs[i].t1 > ahead + 0.05) { seg = tr.segs[i]; break; }
       var bEnd = seg && seg.b;
-      if (seg && ae) {
+      if (seg && ae && ahead - t > 2) { // the very first piece comes alone, so the clip starts sooner
         for (var j = i + 1; j < tr.segs.length && j - i < 8 && tr.segs[j].a === bEnd + 1 && bEnd - seg.a < 1500000; j++) bEnd = tr.segs[j].b;
       }
       if (!seg) {
@@ -813,13 +841,13 @@
     }
     // the two clips rarely meet to the millisecond: a small hole at the seam is jumped over
     function overSeam() {
-      if (nx && nx.joined === 2 && c.currentTime < nx.off && nx.off - c.currentTime < 2) {
+      if (nx && nx.joined === nTr && c.currentTime < nx.off && nx.off - c.currentTime < 2) {
         var ends = tracks.map(function (x) { return bufferedEnd(x, c.currentTime); });
         if (Math.min.apply(null, ends) - c.currentTime < 0.3) { try { c.currentTime = nx.off + 0.05; } catch (e) {} }
       }
     }
     onC('waiting', overSeam);
-    function lastT1(tr) { return tr.segs && tr.segs.length ? tr.segs[tr.segs.length - 1].t1 : 0; }
+    function lastT1(tr) { return tr && tr.segs && tr.segs.length ? tr.segs[tr.segs.length - 1].t1 : 0; }
     function prepNext() {
       if (nx || chainBusy || prepFailed || !me.next || st.dead) return;
       chainBusy = true;
@@ -829,7 +857,7 @@
         var f2 = pickFormats(r.data);
         if (!f2 || !f2.vf || !f2.af || r.data.liveNow) throw new Error('fmt');
         var t2 = [f2.vf, f2.af].map(function (x) { return { url: absolutize(x.url, r.base), type: x.type, init: x.init, index: x.index }; });
-        return Promise.all(t2.map(setup)).then(function () {
+        return Promise.all(t2.filter(function (x, i) { return i === 1 || vStream; }).map(setup)).then(function () {
           if (st.dead || P !== me) return;
           plog('următorul e pregătit');
           nx = { id: nid, d: r.data, t: t2, used: [false, false], joined: 0, off: Math.max(lastT1(tv), lastT1(ta)) };
@@ -870,11 +898,12 @@
       }
       nowPlaying(n.id, n.d, c, n.off);
       if (!inMini()) showInfo(n.id, n.d);
+      showPic();
     }
     onC('timeupdate', function () {
       if (P !== me) return;
-      if (nx && nx.joined === 2 && c.currentTime >= nx.off) becomeNext();
-      else if (me.next && lastT1(tv) - c.currentTime < 150) prepNext();
+      if (nx && nx.joined === nTr && c.currentTime >= nx.off) becomeNext();
+      else if (me.next && lastT1(tracks[0]) - c.currentTime < 150) prepNext();
     });
 
     var opened = function (m) {
@@ -883,9 +912,9 @@
       });
     };
     (function () {
-      Promise.all([opened(ms), msA && opened(msA)]).then(function () {
+      Promise.all([ms && opened(ms), msA && opened(msA)]).then(function () {
         if (st.dead) return;
-        return Promise.all([setup(tv), setup(ta)]);
+        return Promise.all(tracks.map(setup));
       }).then(function () {
         if (st.dead) return;
         // both channels must exist before anything is added to either of them
@@ -900,8 +929,8 @@
           // Android, on screen: the picture keeps up with the sound by playing a little faster or slower.
           // It jumps only when it is far off: every jump of the picture makes it stop to load, which looks choppy.
           if (ae && !document.hidden && !v.paused) {
-            var drift = ae.currentTime - v.currentTime;
-            if (Math.abs(drift) > 3) { v.playbackRate = 1; v.currentTime = ae.currentTime; }
+            var drift = ae.currentTime - vOff - v.currentTime;
+            if (Math.abs(drift) > 3) { v.playbackRate = 1; v.currentTime = ae.currentTime - vOff; }
             else v.playbackRate = Math.abs(drift) < 0.1 ? 1 : Math.max(0.8, Math.min(1.5, 1 + drift * 0.5));
           }
         }, 700);
@@ -909,7 +938,8 @@
     })();
     if (ae) {
       // Android: the player's buttons work on the sound; the picture plays only on screen
-      on('seeking', function () { if (Math.abs(ae.currentTime - v.currentTime) > 1) ae.currentTime = v.currentTime; });
+      // only the person's own move of the time bar moves the sound (the app's own moves of the picture must not)
+      on('seeking', function () { if (touchedNow() && Math.abs(ae.currentTime - vOff - v.currentTime) > 1) ae.currentTime = v.currentTime + vOff; });
       on('play', function () { if (P === me && ae.paused && !document.hidden) ae.play().catch(function () {}); });
       on('pause', function () { if (P === me && !document.hidden && touchedNow()) ae.pause(); });
       onC('play', function () { if (P === me && !document.hidden) v.play().catch(function () {}); });
@@ -927,7 +957,7 @@
     onC('timeupdate', function () { sbTick(v); if (!c.paused) lastPlay = Date.now(); if (document.hidden) pumpAll(); });
     onC('playing', function () { if (P === me) nowPlaying(cur.id, cur.d, c, cur.off); });
     onC('pause', function () { if (P === me) nowPlaying(cur.id, cur.d, c, cur.off); });
-    on('error', function () { failed('v' + (v.error ? v.error.code : 0)); });
+    on('error', function () { if (!vStream) { plog('imaginea n-a mers'); return; } failed('v' + (v.error ? v.error.code : 0)); });
 
     // Locking the screen makes iPhone pause the clip by itself. If the person did not ask for the pause
     // (from the app or the lock screen controls), start it again right away.
@@ -948,9 +978,27 @@
       else if (touchedNow()) { visiblePauseAt = Date.now(); userPaused = true; me.userPaused = true; } // the person's own pause
       else retryPlay(me, function () { return c.paused && !c.ended && !userPaused; }, resume); // a notification
     });
+    function showPic() {
+      if (vStream || document.hidden || vId === cur.id || P !== me) return;
+      var want = cur;
+      vId = want.id;
+      api('videos/' + encodeURIComponent(want.id)).then(function (r) {
+        var f3 = pickFormats(r.data);
+        if (P !== me || cur !== want || !f3 || isLocked(f3)) return;
+        vOff = want.off; me.vOff = vOff;
+        v.addEventListener('loadedmetadata', function () {
+          if (P !== me) return;
+          try { v.currentTime = Math.max(0, ae.currentTime - vOff); } catch (e) {}
+          if (!ae.paused) v.play().catch(function () {});
+        }, { once: true, signal: me.ctl.signal });
+        v.src = absolutize(f3.video, r.base);
+      }).catch(function () { vId = null; });
+    }
+    me.showPic = showPic;
     var onVis = function () {
       if (P !== me) { document.removeEventListener('visibilitychange', onVis); return; }
       if (document.hidden) { hiddenAt = Date.now(); setTimeout(resume, 250); setTimeout(resume, 1200); pumpAll(); }
+      else showPic();
     };
     document.addEventListener('visibilitychange', onVis);
     // a tap on the picture while the app is open is the person's own pause
@@ -987,7 +1035,7 @@
   document.addEventListener('visibilitychange', function () {
     if (!P || !P.a) return;
     if (!document.hidden) {
-      try { P.v.currentTime = P.a.currentTime; if (!P.a.paused) P.v.play().catch(function () {}); } catch (e) {}
+      try { P.v.currentTime = Math.max(0, P.a.currentTime - (P.vOff || 0)); if (!P.a.paused) P.v.play().catch(function () {}); } catch (e) {}
     }
   });
 
