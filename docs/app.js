@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.15 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.16 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -316,14 +316,16 @@
     stage = stage || 0;
     // iPhone downloads the pieces itself, and only the server's own links allow that from a web page
     if (stage === 0 && onePlayer()) stage = 1;
-    var viaProxy = stage >= 1;
+    var viaProxy = stage === 1 || stage === 2;
     setTab(''); destroyPlayer(); hideMini(); loading();
     var path = 'videos/' + encodeURIComponent(id) + (viaProxy ? '?local=true' : '');
     var pre = ahead[path]; delete ahead[path];
     (pre && Date.now() - pre.t < 10 * 60e3 ? Promise.resolve(pre.r) : api(path)).then(function (r) {
       var d = r.data, base = r.base;
       var f = pickFormats(d, stage === 2) || (stage === 2 ? pickFormats(d) : null);
-      var locked = isLocked(f);
+      var locked = stage !== 3 && isLocked(f);
+      // Android: a clip the server locks for the stream still plays from its direct link in the plain player
+      if (locked && !isIOS()) { plog('blocat pe flux, merge direct: ' + id); autoChain = false; pageWatch(id, 3); return; }
       if (locked) {
         f = null; plog('blocat de server: ' + id);
         // started by itself: go on with the next clip that works
@@ -335,7 +337,7 @@
         infoHtml(d, f) + '<h2>Următoarele</h2><div class="rel">' + (d.recommendedVideos || []).map(card).join('') + '</div>';
       $('#pvslot').replaceWith(videoEl('https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg'));
       bindInfo(id, d);
-      if (f && f.vf && useMse(d)) startMse(id, d, f, base, stage);
+      if (f && f.vf && useMse(d) && stage !== 3) startMse(id, d, f, base, stage);
       else if (f) startPlayer(id, d, absolutize(f.video, base), absolutize(f.audio, base), stage);
       window.scrollTo(0, 0);
     }).catch(function (e) { errorBox(e, function () { pageWatch(id); }); });
@@ -713,7 +715,7 @@
         return r.arrayBuffer();
       }).catch(function (e) {
         if (st.dead) throw e;
-        if (tries < 2) return new Promise(function (ok) { setTimeout(ok, 800); }).then(function () { return get(url, a, b, tries + 1); });
+        if (tries < (ae && document.hidden ? 5 : 2)) return new Promise(function (ok) { setTimeout(ok, 800 * (ae ? tries + 1 : 1)); }).then(function () { return get(url, a, b, tries + 1); });
         throw e;
       });
     }
@@ -752,9 +754,13 @@
       if (st.dead || tr.busy || !tr.sb || tr.ms.readyState !== 'open') return;
       var t = c.currentTime, ahead = bufferedEnd(tr, t);
       // with the screen locked the phone wakes the app rarely, so keep a few minutes ready instead of 30 s
-      if (ahead - t > (document.hidden ? 180 : 30)) return;
+      if (ahead - t > (document.hidden ? (ae && tr === tv ? 20 : 180) : 30)) return;
       var seg = null;
       for (var i = 0; i < tr.segs.length; i++) if (tr.segs[i].t1 > ahead + 0.05) { seg = tr.segs[i]; break; }
+      var bEnd = seg && seg.b;
+      if (seg && ae) {
+        for (var j = i + 1; j < tr.segs.length && j - i < 8 && tr.segs[j].a === bEnd + 1 && bEnd - seg.a < 1500000; j++) bEnd = tr.segs[j].b;
+      }
       if (!seg) {
         var k = tr === tv ? 0 : 1;
         if (me.next && !prepFailed) {
@@ -766,7 +772,7 @@
       }
       tr.busy = true;
       var gen = tr.gen;
-      get(tr.url, seg.a, seg.b).then(function (buf) {
+      get(tr.url, seg.a, bEnd).then(function (buf) {
         if (st.dead || gen !== tr.gen) return; // the person jumped elsewhere meanwhile
         // keep memory low: drop what is far behind
         if (c.currentTime > 60 && !tr.sb.updating) {
