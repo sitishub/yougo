@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.10 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.11 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -475,6 +475,12 @@
     };
     on('play', function () { me.userPaused = false; });
     on('pause', onPause);
+    [v, a].forEach(function (m) {
+      if (!m) return;
+      ['playing', 'pause'].forEach(function (t) {
+        m.addEventListener(t, function () { if (P === me && (m === a || !document.hidden)) nowPlaying(id, d, a || v, 0); }, { signal: me.ctl.signal });
+      });
+    });
     if (a) a.addEventListener('pause', onPause, { signal: me.ctl.signal });
     autoNext(me, d);
   }
@@ -491,6 +497,26 @@
       };
       document.addEventListener('touchend', un, true); document.addEventListener('click', un, true);
     });
+  }
+  /* What the phone shows on the lock screen and in the notification bar. It is told again each time a clip
+     starts playing (also the second, third... clip in the same player), with that clip's own length and second,
+     so the phone keeps showing that something plays. off = where this clip begins inside the player (iPhone joins). */
+  function nowPlaying(id, d, media, off) {
+    if (!('mediaSession' in navigator) || !d) return;
+    var ms = navigator.mediaSession;
+    try {
+      if (!ms.metadata || ms.metadata.title !== d.title) {
+        ms.metadata = new MediaMetadata({
+          title: d.title || '', artist: d.author || '',
+          artwork: [{ src: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', sizes: '480x360', type: 'image/jpeg' }]
+        });
+      }
+      ms.playbackState = media && media.paused ? 'paused' : 'playing';
+    } catch (e) {}
+    try {
+      var len = Number(d.lengthSeconds) || 0, pos = media ? media.currentTime - (off || 0) : 0;
+      if (len > 0 && ms.setPositionState) ms.setPositionState({ duration: len, playbackRate: (media && media.playbackRate) || 1, position: Math.max(0, Math.min(len, pos)) });
+    } catch (e) {}
   }
   var AUD = null, carry = null; // carry: the next clip whose sound the element already plays
   // a short record of what happened while playing, shown in Settings (to find out what a phone does with the screen off)
@@ -552,6 +578,8 @@
           if (h && h.id === me.next) {
             // same element, new clip, right away: the sound never stops, so the phone keeps the app awake
             carry = h; me.carried = true;
+            var nd = (d.recommendedVideos || []).filter(function (x) { return x.videoId === h.id; })[0];
+            if (nd) nowPlaying(h.id, { title: nd.title, author: nd.author, lengthSeconds: nd.lengthSeconds }, null, 0);
             me.a.src = h.url;
             me.a.play().then(function () { plog('următorul cântă'); }, function (e) { plog('următorul refuzat: ' + (e && e.name)); });
           }
@@ -769,6 +797,7 @@
           });
         } catch (e) {}
       }
+      nowPlaying(n.id, n.d, v, n.off);
       showInfo(n.id, n.d);
     }
     on('timeupdate', function () {
@@ -800,6 +829,8 @@
       pumpAll();
     });
     on('timeupdate', function () { sbTick(v); if (!v.paused) lastPlay = Date.now(); if (document.hidden) pumpAll(); });
+    on('playing', function () { if (P === me) nowPlaying(cur.id, cur.d, v, cur.off); });
+    on('pause', function () { if (P === me) nowPlaying(cur.id, cur.d, v, cur.off); });
     on('error', function () { failed('v' + (v.error ? v.error.code : 0)); });
 
     // Locking the screen makes iPhone pause the clip by itself. If the person did not ask for the pause
