@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.13 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.14 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -315,7 +315,7 @@
   function pageWatch(id, stage) {
     stage = stage || 0;
     // iPhone downloads the pieces itself, and only the server's own links allow that from a web page
-    if (stage === 0 && isIOS() && MSE) stage = 1;
+    if (stage === 0 && onePlayer()) stage = 1;
     var viaProxy = stage >= 1;
     setTab(''); destroyPlayer(); loading();
     var path = 'videos/' + encodeURIComponent(id) + (viaProxy ? '?local=true' : '');
@@ -577,7 +577,7 @@
     var i = 0;
     function tryOne() {
       if (i >= order.length) return Promise.reject(new Error('niciun clip următor nu merge'));
-      var id = order[i++].videoId, path = 'videos/' + encodeURIComponent(id) + (isIOS() && MSE ? '?local=true' : '');
+      var id = order[i++].videoId, path = 'videos/' + encodeURIComponent(id) + (onePlayer() ? '?local=true' : '');
       var pre = ahead[path];
       return (pre && Date.now() - pre.t < 10 * 60e3 ? Promise.resolve(pre.r) : api(path)).then(function (r) {
         ahead[path] = { r: r, t: Date.now() };
@@ -642,7 +642,10 @@
      the file is), so here the app downloads the clip itself, piece by piece, picture and sound separately,
      and hands the pieces to the player (MediaSource, the same way YouTube's own site plays). */
   var MSE = window.ManagedMediaSource || window.MediaSource;
-  function useMse(d) { return isIOS() && !!MSE && !d.liveNow; }
+  // Phones (iPhone and Android) play through one continuous stream: the next clip is joined to it, so with the
+  // screen off the phone never has to start a new sound (Android lets nothing new be heard with the screen off)
+  function onePlayer() { return !!MSE && (isIOS() || /Android/i.test(navigator.userAgent)); }
+  function useMse(d) { return onePlayer() && !d.liveNow; }
 
   function parseSidx(buf, indexStart) {
     var dv = new DataView(buf), o = 0;
@@ -675,7 +678,7 @@
     var on = function (t, fn) { v.addEventListener(t, fn, { signal: me.ctl.signal }); };
     me.auto = autoChain; autoChain = false;
     carry = null;
-    plog('pornește ' + id + ' (iPhone, calea ' + stage + ')');
+    plog('pornește ' + id + ' (flux, calea ' + stage + ')');
     on('playing', function () { clearTimeout(me.watch); }); // it really plays: the 'stuck' check is over
     var ms = new MSE();
     v.disableRemotePlayback = true; // required by iPhone for this kind of player
