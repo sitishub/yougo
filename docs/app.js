@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.18 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.19 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -397,19 +397,29 @@
       document.addEventListener('click', unlock, true);
       v.muted = true;
       if (!handed) { try { a.load(); } catch (e) {} a.src = aUrl; a.preload = 'auto'; }
-      // keep the sound locked to the picture; with the screen off the sound leads and the picture follows later
-      on('play', function () { if (P && P.a === a) { if (!document.hidden) a.currentTime = v.currentTime; a.play().catch(function () {}); } });
+      // keep the sound locked to the picture; with the screen off the sound leads and the picture follows later.
+      // Android: the sound always leads and is never stopped or moved for the picture (that made it choppy);
+      // the picture catches up by speed (see below).
+      var lead = !isIOS();
+      var near = function () { return Math.abs(a.currentTime - v.currentTime) < 1; };
+      on('play', function () { if (P && P.a === a) { if (!document.hidden && !(lead && near())) a.currentTime = v.currentTime; a.play().catch(function () {}); } });
       on('pause', function () { if (P && P.a === a && !document.hidden) a.pause(); });
-      on('seeking', function () { if (P && P.a === a) a.currentTime = v.currentTime; });
-      on('waiting', function () { if (P && P.a === a && !document.hidden) a.pause(); });
-      on('playing', function () { if (P && P.a === a) { if (!document.hidden) a.currentTime = v.currentTime; a.play().catch(function () {}); } });
-      on('ratechange', function () { a.playbackRate = v.playbackRate; });
+      on('seeking', function () { if (P && P.a === a && !(lead && near())) a.currentTime = v.currentTime; });
+      on('waiting', function () { if (P && P.a === a && !document.hidden && !lead) a.pause(); });
+      on('playing', function () { if (P && P.a === a) { if (!document.hidden && !lead) a.currentTime = v.currentTime; a.play().catch(function () {}); } });
+      on('ratechange', function () { if (!lead) a.playbackRate = v.playbackRate; });
       on('volumechange', function () { if (!v.muted) { a.volume = v.volume; v.muted = true; } });
       on('ended', function () { a.pause(); });
       P.sync = setInterval(function () {
         if (!P || P.a !== a) return;
         if (document.hidden) return; // in background only the sound keeps going
-        if (!v.paused && Math.abs(a.currentTime - v.currentTime) > 0.35) a.currentTime = v.currentTime;
+        if (lead) {
+          if (!v.paused && !a.paused) {
+            var drift = a.currentTime - v.currentTime;
+            if (Math.abs(drift) > 3) { v.playbackRate = 1; v.currentTime = a.currentTime; }
+            else v.playbackRate = Math.abs(drift) < 0.1 ? 1 : Math.max(0.8, Math.min(1.5, 1 + drift * 0.5));
+          }
+        } else if (!v.paused && Math.abs(a.currentTime - v.currentTime) > 0.35) a.currentTime = v.currentTime;
         sbTick(v);
       }, 500);
     } else {
