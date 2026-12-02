@@ -217,7 +217,7 @@
       '<div class="row"><div class="l">Website SITIS<small>sitis.ro/yougo</small></div><a class="btn" href="https://sitis.ro/yougo" target="_blank" rel="noopener">Deschide</a></div>' +
       '<h2 style="margin:24px 0 0">Jurnal redare</h2>' +
       '<pre style="white-space:pre-wrap;font-size:11px;line-height:1.5;opacity:.75;margin:8px 0 0">' + esc(PLOG.slice(0, 25).join('\n') || '—') + '</pre>' +
-      '<p class="empty" style="padding:20px 0">YouGo 1.24 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
+      '<p class="empty" style="padding:20px 0">YouGo 1.25 • fără reclame<br>Creat de Paul Gog și echipa SITIS cu ❤️</p></div>';
     $('#sq').onchange = function () { settings.quality = +this.value; saveSettings(); };
     $('#ssb').onchange = function () { settings.sponsorblock = this.checked; saveSettings(); };
     $('#sr').onchange = function () { settings.region = this.value; saveSettings(); };
@@ -330,7 +330,7 @@
       var f = pickFormats(d, stage === 2) || (stage === 2 ? pickFormats(d) : null);
       var locked = stage !== 3 && isLocked(f);
       // Android: a clip the server locks for the stream still plays from its direct link in the plain player
-      if (locked && !isIOS()) { plog('blocat pe flux, merge direct: ' + id); pageWatch(id, 3); return; }
+      if (locked) { plog('blocat pe flux, merge direct: ' + id); pageWatch(id, 3); return; }
       if (locked) {
         f = null; plog('blocat de server: ' + id);
         // started by itself: go on with the next clip that works
@@ -519,6 +519,7 @@
     });
     if (a) a.addEventListener('pause', onPause, { signal: me.ctl.signal });
     if (a) watchStops(a, me, 'sunet');
+    if (a && !isIOS()) pauseButton(me, a, v);
     autoNext(me, d);
   }
   // iPhone: the clip starts by itself. If the phone refuses sound without a tap, it starts silent
@@ -554,6 +555,36 @@
       var len = Number(d.lengthSeconds) || 0, pos = media ? media.currentTime - (off || 0) : 0;
       if (len > 0 && ms.setPositionState) ms.setPositionState({ duration: len, playbackRate: (media && media.playbackRate) || 1, position: Math.max(0, Math.min(len, pos)) });
     } catch (e) {}
+  }
+  /* Android: Chrome hides the pause button on a picture without sound (the sound plays from its own element),
+     so the app shows its own: a tap on the picture shows it for 3 seconds, while paused it stays. */
+  var PLAY_SVG = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+  var PAUSE_SVG = '<svg viewBox="0 0 24 24"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+  function pauseButton(me, c, v) {
+    var box = v.parentNode;
+    if (!box || isIOS()) return;
+    var b = document.createElement('button');
+    b.className = 'pp'; b.hidden = true; b.setAttribute('aria-label', 'Pauză / pornire');
+    var hideT = 0;
+    var draw = function () { b.innerHTML = c.paused ? PLAY_SVG : PAUSE_SVG; };
+    var show = function () {
+      draw(); b.hidden = false; clearTimeout(hideT);
+      hideT = setTimeout(function () { if (!c.paused) b.hidden = true; }, 3000);
+    };
+    b.onclick = function (e) {
+      e.stopPropagation(); lastTouch = Date.now();
+      if (c.paused) { me.userPaused = false; c.play().catch(function () {}); v.play().catch(function () {}); }
+      else { me.userPaused = true; c.pause(); v.pause(); }
+      show();
+    };
+    // the phone's own controls take the click on the picture, so the touch itself is listened to
+    ['pointerup', 'click'].forEach(function (t) {
+      box.addEventListener(t, function (e) { if (e.target !== b && !b.contains(e.target) && P === me) show(); }, { signal: me.ctl.signal, capture: true });
+    });
+    c.addEventListener('play', function () { draw(); }, { signal: me.ctl.signal });
+    c.addEventListener('pause', function () { if (P === me) { draw(); b.hidden = false; clearTimeout(hideT); } }, { signal: me.ctl.signal });
+    me.ctl.signal.addEventListener('abort', function () { b.remove(); });
+    box.appendChild(b);
   }
   var retry3 = {}; // tries of a direct link per clip
   var AUD = null, carry = null; // carry: the next clip whose sound the element already plays
@@ -1043,6 +1074,7 @@
     onC('play', armWatch); iosAutoPlay(c);
     if (ae) v.play().catch(function () {});
     watchStops(c, me, ae ? 'sunet' : 'player');
+    if (ae) pauseButton(me, ae, v);
     autoNext(me, d);
   }
 
