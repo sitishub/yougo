@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   if (window.__YOUGO_FILTER__) return;
-  window.__YOUGO_FILTER__ = { version: '1.4.3' };
+  window.__YOUGO_FILTER__ = { version: '1.4.4' };
 
   var native = window.YouGoNative || null;
   function log(m) { try { console.log('[YouGo] ' + m); } catch (e) {} }
@@ -515,7 +515,7 @@
     b.type = 'button';
     b.setAttribute('aria-label', 'Despre YouGo');
     b.style.cssText = 'background:#ff0033;color:#fff;border:0;border-radius:10px;font:700 11px Roboto,Arial,sans-serif;padding:5px 8px;margin:0 6px;align-self:center;flex:none';
-    b.textContent = 'YouGo';
+    b.textContent = 'Yougo';
     b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); openAbout(); });
     logo.parentNode.insertBefore(b, logo.nextSibling);
   }
