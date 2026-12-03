@@ -5,7 +5,7 @@
 (function () {
   'use strict';
   if (window.__YOUGO_FILTER__) return;
-  window.__YOUGO_FILTER__ = { version: '1.4.2' };
+  window.__YOUGO_FILTER__ = { version: '1.4.3' };
 
   var native = window.YouGoNative || null;
   function log(m) { try { console.log('[YouGo] ' + m); } catch (e) {} }
@@ -14,7 +14,7 @@
   var CFG_DEF = {
     codec: 'h264', quality: 'auto', speed: 1,
     sb: true, sbCats: ['sponsor', 'selfpromo', 'interaction', 'music_offtopic'],
-    hideShorts: false, hideWatched: false, start: 'home'
+    hideShorts: false, hideWatched: false, start: 'home', noIdle: true
   };
   var cfg = {};
   (function () {
@@ -94,6 +94,9 @@
     try {
       if (o && typeof o === 'object' && o.playabilityStatus && typeof o.playabilityStatus === 'object') {
         o.playabilityStatus.backgroundability = { backgroundabilityRenderer: { backgroundable: true } };
+      }
+      if (cfg.noIdle && o && Array.isArray(o.messages)) {
+        o.messages = o.messages.filter(function (m) { return !(m && m.youThereRenderer); });
       }
       if (o && o.playerResponse) allowBackground(o.playerResponse);
       if (Array.isArray(o)) for (var i = 0; i < o.length; i++) if (o[i] && o[i].playerResponse) allowBackground(o[i].playerResponse);
@@ -425,6 +428,7 @@
       cfg.hideWatched = on; saveCfg();
       if (!on) document.querySelectorAll('.yougo-watched').forEach(function (x) { x.classList.remove('yougo-watched'); });
     });
+    switchRow(card, 'Nu opri clipul după o vreme fără atingeri (fără „Continui vizionarea?”)', cfg.noIdle, function (on) { cfg.noIdle = on; saveCfg(); });
     selectRow(card, 'Pagina de pornire', cfg.start, [['home', 'Acasă'], ['subs', 'Abonamente'], ['history', 'Istoric']],
       function (v) { cfg.start = v; saveCfg(); });
 
@@ -468,6 +472,29 @@
       if (mp.setPlaybackQuality) mp.setPlaybackQuality(want);
     } catch (e) {}
   }
+  /* "Video paused. Continue watching?": YouTube counts the time since the last touch (window._lact)
+     and stops the clip after a while. The app keeps telling it the person is active. */
+  var lastIdleKick = 0;
+  function keepActive() {
+    if (!cfg.noIdle) return;
+    var now = Date.now();
+    if (now - lastIdleKick > 20000) {
+      lastIdleKick = now;
+      try { window._lact = now; } catch (e) {}
+      try { var mp = document.getElementById('movie_player'); if (mp && mp.updateLastActiveTime) mp.updateLastActiveTime(); } catch (e) {}
+    }
+    // if the question shows anyway: answer it and play on
+    try {
+      var dlg = document.querySelector('ytm-you-there-renderer, yt-confirm-dialog-renderer, ytm-confirm-dialog-renderer, .you-there-dialog');
+      if (dlg && /vizion|watching|continu/i.test(dlg.textContent || '')) {
+        var btn = dlg.querySelector('button, [role="button"]');
+        if (btn) btn.click();
+        var v = mainVideo();
+        if (v && v.paused && !userPause) v.play();
+      }
+    } catch (e) {}
+  }
+
   function hideWatched() {
     if (!cfg.hideWatched || /\/feed\/history/.test(location.pathname)) return;
     try {
@@ -522,6 +549,7 @@
       applyPlayback(id, v);
       applyClasses(); // YouTube rewrites the page's classes
       hideWatched();
+      keepActive();
       report();
     } catch (e) {}
   }, 400);
